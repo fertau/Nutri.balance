@@ -1,6 +1,24 @@
 // QA: pure logic of Nutribalance, extracted from the published page
-const src=(()=>{const s=require('fs').readFileSync(require('path').join(__dirname,'../app/nutribalance.html'),'utf8');return s.slice(s.lastIndexOf('<script>')+8,s.lastIndexOf('</script>'));})();
-const cut=(a,b)=>src.slice(src.indexOf(a), b?src.indexOf(b):undefined).replace('let guide = clone(GUIDES.real);','let guide = clone(GUIDES.ft);');
+const SRC=(()=>{const s=require('fs').readFileSync(require('path').join(__dirname,'../app/nutribalance.html'),'utf8');return s.slice(s.lastIndexOf('<script>')+8,s.lastIndexOf('</script>'));})();
+// Most of the suite runs the engine with a strict, explicit rule set (fixture below), so its thresholds stay stable.
+// The app's own neutral defaults are checked separately at the end.
+const TEST_CFG = {
+  wv:2, cv:3,
+  weights:{natural:50, gl:27.5, protein:11.25, fiber:6.75, fat:4.5},
+  meal:{glGood:12, glBad:40, proteinPer100:5, fiberPer100:1.4, fatGood:35, fatBad:70, friedPenalty:0.3, neutralKcal:80, limitW:0.6, avoidW:0.15,
+        upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, seedOil:0.25, seedOilFried:0.4, animalFat:0, unknownFat:0.1,
+        gluten:0.15, refinedFlour:0.25, refinedSugar:0.25, otherAvoid:0.15, oliveCooked:0.1},
+  day:{alcoholPerUnit:7, alcoholMax:25, bedtime:"00:30", lateHours:3, latePenalty:8, windowHours:12, windowPenalty:5,
+       maxMeals:3, extraMealPenalty:0, starchDinnerPenalty:5, dinnerFrom:"18:00", caffeineMax:2, discBudget:1, discPenalty:4, discMax:20},
+  targets:{protein:150, fiber:35, plantsWeek:30, fishWeek:3, autoFast:1}
+};
+const TEST_GUIDE = {name:"Guía estricta de prueba", desc:"", cacao:85, seedOilAvoid:true, hidden:true, cfg:{},
+  ok:"carnes, vísceras, pescado, huevo, verduras, frutas, arroz, papa, batata, trigo sarraceno, frutos secos, quesos duros o cremosos, yogur o kéfir natural, pan de masa madre, chocolate ≥85%, miel, dátiles, palta, aceitunas, oliva en crudo, manteca, ghee, grasa, coco",
+  limit:"pan común o integral, masas y tapas de trigo, rebozados, queso crema o untable, crema, chocolate <85%, maní, alcohol, salsas caseras con azúcar",
+  avoid:"fiambres y embutidos comerciales, medialunas, facturas, galletitas, golosinas, gaseosas, aderezos industriales, ultraprocesados, aceite de girasol/maíz/canola/soja/mezcla, margarina, azúcar de mesa",
+  text:"comida real, sin gluten ni aceites de semillas", pautas:"feculentos solo con actividad física"};
+const src = SRC.replace('const LEGACY_V2 = {', 'const APP_DEFAULT_CFG = DEFAULT_CFG;\nconst LEGACY_V2 = {').replace('const DEFAULT_CFG = {', 'const DEFAULT_CFG = JSON.parse(JSON.stringify(TEST_CFG)); const _APP_CFG_UNUSED = {');
+const cut=(a,b)=>src.slice(src.indexOf(a), b?src.indexOf(b):undefined).replace('let guide = clone(GUIDES.real);','GUIDES.ft = clone(TEST_GUIDE); GUIDES.ft.key = "ft"; let guide = clone(GUIDES.ft);');
 const code = cut('/* ---------- Config','/* ---------- State') ;
 const wh = cut('function parseCSV','function pearson') + cut('function pearson','function renderWhoop');
 let pass=0, fail=0; const ok=(c,msg)=>{ if(c) pass++; else { fail++; console.log('FAIL', msg); } };
@@ -406,7 +424,7 @@ console.log(pass+" passed, "+fail+" failed (duplicates)");
 
 // guides per user
 eval(cut('/* ---------- Config','/* ---------- State') + `
-ok(guide.key==='ft' && qRule().includes('soja no orgánica'), 'harness runs on Fernando guide');
+ok(guide.key==='ft' && qRule().includes('aderezos industriales'), 'harness runs on the strict test guide');
 guide = clone(GUIDES.real);
 ok(itemWeight({name:'Chocolate 74% cacao'},{},DEFAULT_CFG.meal)===1, 'real guide: 70% cacao threshold');
 ok(itemWeight({name:'Aceite de girasol'},{},DEFAULT_CFG.meal)===DEFAULT_CFG.meal.limitW, 'real guide: seed oil item = limit');
@@ -488,3 +506,26 @@ intake=null; guide=saved;
 }
 `);
 console.log(pass+" passed, "+fail+" failed (guides + review fixes)");
+
+// ---------- app defaults are neutral (no personal plan in the code) ----------
+{
+let pass2=0, fail2=0; const ok2=(c,msg)=>{ if(c) pass2++; else { fail2++; console.log('FAIL', msg); } };
+const code2 = SRC.slice(SRC.indexOf('/* ---------- Config'), SRC.indexOf('/* ---------- State'));
+eval(code2 + `
+var meals=[]; var whoop={nights:{}};
+ok2(DEFAULT_CFG.day.windowPenalty===0 && DEFAULT_CFG.day.starchDinnerPenalty===0 && DEFAULT_CFG.targets.autoFast===0, 'no window, starch-dinner or auto-fast rules by default');
+ok2(DEFAULT_CFG.meal.gluten===0 && DEFAULT_CFG.meal.oliveCooked===0, 'gluten and cooked olive oil neutral by default');
+ok2(!GUIDES.ft && !Object.values(GUIDES).some(g=>g.hidden), 'no hidden personal guide');
+const legacy = JSON.parse(JSON.stringify(DEFAULT_CFG)); delete legacy.cv; Object.entries(LEGACY_V2).forEach(([sec,o])=>Object.assign(legacy[sec],o));
+legacy.day.bedtime = '22:45';
+const mig = mergeCfg(legacy, DEFAULT_CFG, {fromSetup:true});
+ok2(mig.day.windowPenalty===0 && mig.targets.protein===110 && mig.day.bedtime==='22:45', 'setup configs with old defaults migrate, user answers kept');
+const kept = mergeCfg(legacy, DEFAULT_CFG, {});
+ok2(kept.day.windowPenalty===5 && kept.cv===3, 'hand-tuned configs (no setup) are kept');
+const d=scoreDay([{date:'2026-10-29',time:'08:00',type:'desayuno',attrs:{kcal:500,protein_g:30,fiber_g:8,fat_g:15,glycemic_load:10,whole_pct:100,starch:true}},{date:'2026-10-29',time:'21:30',type:'cena',attrs:{kcal:600,protein_g:40,fiber_g:8,fat_g:20,glycemic_load:10,whole_pct:100,starch:true}}],DEFAULT_CFG);
+ok2(d.mods.length===0, 'a 13.5 h day with starch at dinner has no penalties by default: '+JSON.stringify(d.mods));
+`);
+ok2(!/prediabet|ves[ií]cula|nutricionista \(/i.test(SRC), 'no personal health notes in the page');
+console.log(pass2+" passed, "+fail2+" failed (neutral defaults)");
+if (fail2) process.exitCode = 1;
+}

@@ -573,15 +573,21 @@ h1{font-size:19px}
 /* ---------- Config & scoring (pure) ---------- */
 const DEFAULT_CFG = {
   wv:2,   // weights version: before v2 the weights were stored but scoring ignored them
+  cv:3,   // config version: before v3 the defaults were one person's plan (see LEGACY_V2)
   weights:{natural:50, gl:27.5, protein:11.25, fiber:6.75, fat:4.5},
-  meal:{glGood:12, glBad:40, proteinPer100:5, fiberPer100:1.4, fatGood:35, fatBad:70, friedPenalty:0.3, neutralKcal:80, limitW:0.6, avoidW:0.15,
-        upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, seedOil:0.25, seedOilFried:0.4, animalFat:0, unknownFat:0.1,
-        gluten:0.15, refinedFlour:0.25, refinedSugar:0.25, otherAvoid:0.15, oliveCooked:0.1},
-  day:{alcoholPerUnit:7, alcoholMax:25, bedtime:"00:30", lateHours:3, latePenalty:8, windowHours:12, windowPenalty:5,
-       maxMeals:3, extraMealPenalty:0, starchDinnerPenalty:5, dinnerFrom:"18:00", caffeineMax:2, discBudget:1, discPenalty:4, discMax:20},
-  targets:{protein:150, fiber:35, plantsWeek:30, fishWeek:3, autoFast:1}
+  meal:{glGood:12, glBad:40, proteinPer100:5, fiberPer100:1.4, fatGood:45, fatBad:90, friedPenalty:0.3, neutralKcal:80, limitW:0.6, avoidW:0.15,
+        upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, seedOil:0.1, seedOilFried:0.25, animalFat:0, unknownFat:0.05,
+        gluten:0, refinedFlour:0.2, refinedSugar:0.2, otherAvoid:0.15, oliveCooked:0},
+  day:{alcoholPerUnit:7, alcoholMax:25, bedtime:"23:30", lateHours:2, latePenalty:5, windowHours:14, windowPenalty:0,
+       maxMeals:3, extraMealPenalty:0, starchDinnerPenalty:0, dinnerFrom:"18:00", caffeineMax:4, discBudget:1, discPenalty:4, discMax:20},
+  targets:{protein:110, fiber:30, plantsWeek:30, fishWeek:2, autoFast:0}
 };
-const PLAN_AVOID = "soja no orgánica y derivados, legumbres, embutidos comerciales, maní y derivados, maíz y derivados, avena y derivados (granola, harina de avena), quesos untables, golosinas, chocolate con menos de 85% de cacao";
+// defaults before v3: configs created by the profile setup that still hold one of these get the new neutral value
+const LEGACY_V2 = {
+  meal:{fatGood:35, fatBad:70, seedOil:0.25, seedOilFried:0.4, unknownFat:0.1, gluten:0.15, refinedFlour:0.25, refinedSugar:0.25, oliveCooked:0.1},
+  day:{bedtime:"00:30", lateHours:3, latePenalty:8, windowPenalty:5, starchDinnerPenalty:5, caffeineMax:2},
+  targets:{protein:150, fiber:35, fishWeek:3, autoFast:1}
+};
 const NOVA = {1:1, 2:0.85, 3:0.5, 4:0};
 const FAT_TYPES = {oliva:"Oliva en crudo", oliva_cocida:"Oliva usado para cocinar", palta:"Palta", animal:"Manteca / ghee / grasa animal", coco:"Coco", semillas:"Aceite de semillas refinado", ninguna:"Sin grasa agregada", desconocida:"Desconocida"};
 var dayMeta = {};
@@ -594,7 +600,7 @@ function activityFor(date){
 const AVOID = [["gluten","gluten","gluten"],["flour","refinedFlour","harina refinada"],["sugar","refinedSugar","azúcar refinada"],["other","otherAvoid","otros a evitar"]];
 const clamp = x => Math.max(0, Math.min(1, x));
 const clone = o => JSON.parse(JSON.stringify(o));
-function mergeCfg(stored, base=DEFAULT_CFG){
+function mergeCfg(stored, base=DEFAULT_CFG, opts={}){
   const out = clone(base); if (!stored) return out;
   for (const sec of Object.keys(out)){
     if (!out[sec] || typeof out[sec]!=="object") continue;
@@ -603,7 +609,12 @@ function mergeCfg(stored, base=DEFAULT_CFG){
   }
   // weights saved before v2 never reached the score: keep the ones that were actually in use
   if (!(stored.wv >= 2)) out.weights = clone(base.weights);
-  out.wv = 2;
+  // configs created by the profile setup before v3 carry the old personal defaults: move them to this user's base
+  if (!(stored.cv >= 3) && opts.fromSetup){
+    for (const [sec, keys] of Object.entries(LEGACY_V2)) for (const [k, v] of Object.entries(keys))
+      if (stored[sec] && stored[sec][k] === v) out[sec][k] = base[sec][k];
+  }
+  out.wv = 2; out.cv = 3;
   return out;
 }
 function fatPenalty(a, m){
@@ -940,9 +951,6 @@ function slotTime(type, date){
 /* ---------- Guía por usuario ---------- */
 const APP_VERSION = "0.33";
 const CONSENT_V = 1;
-const FT_OK = "carnes, vísceras, pescado, huevo, verduras, frutas, arroz, papa, batata, trigo sarraceno, frutos secos, quesos duros o cremosos, yogur o kéfir natural, pan de masa madre, chocolate ≥85%, miel, dátiles, palta, aceitunas, oliva en crudo, manteca, ghee, grasa, coco";
-const FT_LIMIT = "pan común o integral, masas y tapas de trigo, rebozados, queso crema o untable, crema, chocolate <85%, maní, alcohol, salsas caseras con azúcar";
-const FT_AVOID = "fiambres y embutidos comerciales, medialunas, facturas, galletitas, golosinas, gaseosas, aderezos industriales, ultraprocesados, aceite de girasol/maíz/canola/soja/mezcla, margarina, azúcar de mesa, soja no orgánica, legumbres";
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor oliva, palta, manteca o ghee.",
   flour: "Probá con arroz, papa, batata, legumbres o cereales integrales en grano.",
@@ -958,26 +966,7 @@ const GENERIC_TX = {
   starch: "Sin actividad física ese día, la cena rinde mejor con verduras y proteína.",
   hints: {desayuno:"Proteína + fruta: huevos, yogur natural, queso, frutos secos", almuerzo:"Proteína + verduras + una porción de feculentos o legumbres", merienda:"Yogur o kéfir + fruta + frutos secos", cena:"Proteína + verduras, temprano y liviano"}
 };
-const FT_TX = {
-  seedOil: "La guía lo excluye. Para cocinar usá ghee, manteca, grasa o coco; el oliva, en crudo.",
-  flour: "Reemplazos de la guía: arroz, papa, batata, boniato o trigo sarraceno. El pan de masa madre está permitido.",
-  sugar: "Para el dulce, la guía propone miel, dátiles, fruta o chocolate de 85% o más.",
-  olive: "La guía lo reserva para agregar en crudo al final.",
-  proteinMain: "En almuerzo y cena la guía apunta a 300–350 g de carne o vísceras en crudo.",
-  proteinSmall: "La guía arma desayunos y meriendas con 3–4 proteínas: huevo, yogur natural, queso, ricota o kéfir, más la fruta.",
-  gl: "Con tu prediabetes es lo que más pesa",
-  glFix: "Bajá la porción de arroz, papa o harina, o sumá vegetales A/B y proteína primero.",
-  fiber: "Sumá vegetales A/B a demanda: ensalada, al horno o salteados.",
-  fat: "La guía prefiere cortes con algo de grasa; este límite es por la vesícula y se ajusta en Ajustes.",
-  fatGood: "lo que indica tu guía.",
-  starch: "Sin actividad física ese día, la guía deja la noche para vegetales A/B. Resta al score del día.",
-  hints: {desayuno:"Huevos + queso + palta + fruta, o yogur natural + frutos secos", almuerzo:"300–350 g de carne o vísceras · feculentos si hiciste actividad · vegetales A y B", merienda:"Kéfir o yogur natural + frutos rojos + frutos secos", cena:"Pollo o pescado + vegetales cocidos, temprano y liviano"}
-};
 const GUIDES = {
-  ft: {name:"Guía de nutricionista (Fernando)", desc:"Sin gluten ni aceites de semillas, sin legumbres, cocinar con grasas animales.", ok:FT_OK, limit:FT_LIMIT, avoid:FT_AVOID, cacao:85, seedOilAvoid:true,
-    text:"comida real; sin gluten ni harinas refinadas (el pan de masa madre se permite), sin aceites de semillas, sin azúcar refinada, sin ultraprocesados, sin legumbres ni soja; oliva solo en crudo; cocinar con ghee, manteca, grasa o coco; feculentos (arroz, papa, batata, trigo sarraceno) en porción moderada; proteína generosa (carne, pescado, huevo, vísceras); vegetales A/B a demanda; postre: chocolate 85% o más, miel, dátiles o fruta",
-    pautas:"reposo digestivo de 12-14 h; almuerzo y cena con 300-350 g de carne o vísceras en crudo; feculentos o arroz solo post entrenamiento o en el almuerzo, en la cena solo vegetales no feculentos salvo que haya hecho actividad física ese día; cena temprana y liviana (pollo o pescado + vegetales cocidos); pescado 2-3 veces por semana; cocinar con coco, manteca, ghee o grasa y usar oliva solo en crudo; cafeína máx. 1 mate + 1 café",
-    tx:FT_TX, cfg:{}, hidden:true},
   real: {name:"Comida real", desc:"Alimentos de un solo ingrediente, pocos ultraprocesados, azúcar y harinas refinadas. Sin prohibiciones.", cacao:70, seedOilAvoid:false,
     ok:"carnes, pescado, huevo, verduras, frutas, legumbres, arroz, papa, batata, cereales integrales en grano, frutos secos, semillas, yogur o kéfir natural, quesos, pan de masa madre o integral de verdad, chocolate ≥70%, miel, palta, aceite de oliva, manteca",
     limit:"pan y masas de harina refinada, pastas, rebozados, quesos untables, crema, chocolate <70%, alcohol, jugos, salsas con azúcar, frituras",
@@ -2675,11 +2664,6 @@ const CATS = [
 const catOf = name => (CATS.find(([,re]) => re.test(String(name||"").toLowerCase())) || ["Otros"])[0];
 const CAT_ORDER = ["Verduras","Frutas","Carnes y pescados","Huevos y lácteos","Almacén","Otros"];
 const TIERS = [["siempre","Siempre tengo"],["seguido","Suelo tener"],["aveces","A veces"]];
-const PANTRY_SEED = {
-  siempre: ["Huevos","Ghee","Manteca","Aceite de oliva","Arroz","Papa","Batata","Cebolla","Ajo","Limón","Yogur natural","Frutos secos","Chocolate 85%","Miel","Café","Yerba"],
-  seguido: ["Pollo","Carne vacuna","Salmón","Kéfir","Queso duro","Tomate","Lechuga","Zapallito","Zanahoria","Palta","Banana","Manzana","Frutos rojos","Dátiles","Coco rallado","Trigo sarraceno"],
-  aveces: ["Trucha","Hongos","Espinaca","Brócoli","Mandioca","Hígado","Sardinas"]
-};
 async function savePantry(){ pantry.updatedAt = Date.now(); if (storeOk && pantryRef){ try{ await pantryRef.set(pantry); }catch{} } }
 async function saveShop(){ shop.updatedAt = Date.now(); if (storeOk && shopRef){ try{ await shopRef.set(shop); }catch{} } }
 function addToShop(entries){
@@ -3685,7 +3669,7 @@ const GENERIC_PANTRY = {
   seguido: ["Pollo","Carne vacuna","Pescado","Queso","Tomate","Lechuga","Zanahoria","Zapallito","Palta","Banana","Manzana","Avena","Lentejas"],
   aveces: ["Hongos","Espinaca","Brócoli","Garbanzos","Batata","Frutos rojos"]
 };
-const pantrySeed = () => guide.key==="ft" ? PANTRY_SEED : (guide.pantry || GENERIC_PANTRY);
+const pantrySeed = () => guide.pantry || GENERIC_PANTRY;
 const DISCLAIMER = `Nutribalance es una herramienta personal en prueba. No es consejo médico ni nutricional: los valores son estimaciones de Claude y el puntaje es un criterio de la app, no un diagnóstico. Si tenés una condición de salud, seguí las indicaciones de tu profesional.
 Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco Fernando. Lo que mandes con "Enviar feedback" sí le llega a él, junto con la versión de la app y la pantalla en la que estabas.`;
 function newIntake(){
@@ -3718,7 +3702,7 @@ function renderGate(){
     return;
   }
   const x = g.x;
-  const styles = Object.entries(GUIDES).filter(([k,v])=>!v.hidden || isOwner);
+  const styles = Object.entries(GUIDES).filter(([k,v])=>!v.hidden);
   const ready = g.consent && x.goal && x.style;
   root.innerHTML = shell("Tu perfil", `<div class="row" style="justify-content:space-between"><h3>${g.force?"Rehacer perfil":"Armá tu perfil"}</h3>${g.force?`<button class="linkbtn" data-action="gateClose">Cancelar</button>`:""}</div>
     <p class="small muted" style="margin:0">Dos minutos. Define con qué criterio se puntúan tus comidas. Todo se puede cambiar después en Ajustes.</p>
@@ -3755,7 +3739,7 @@ async function saveIntake(){
   const x = st.gate.x;
   const {g, c, avoidList} = guideFromIntake(x);
   guide = g; cfg = c; st.cfgBase = null; intake = clone(x); consent = {v:CONSENT_V, at:Date.now()};
-  dietAvoid = x.style==="ft" ? [PLAN_AVOID, avoidList].filter(Boolean).join(", ") : avoidList;
+  dietAvoid = avoidList;
   context = String(x.ctx||"").slice(0,2000);
   onboardNeeded = false;
   let saved = true; try{ await persistProfile(); }catch{ saved = false; }
@@ -3865,16 +3849,13 @@ setTab("hoy");
       profileRef.onSnapshot(s=>{
         const first = !profileLoaded; profileLoaded = true;
         if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps;
-          let seed = false;
           if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false;
             if (!Array.isArray(guide.excl) && Array.isArray(intake?.excl)) guide.excl = intake.excl.slice(); }
-          else if (isOwner){ guide = clone(GUIDES.ft); guide.key = "ft"; delete guide.hidden; if (typeof d.dietAvoid!=="string") dietAvoid = PLAN_AVOID; consent = {v:CONSENT_V, at:Date.now()}; seed = first; }
           else onboardNeeded = true;
-          cfg = mergeCfg(d.cfg, baseCfg());
-          if (seed) persistProfile().catch(()=>{});
+          cfg = mergeCfg(d.cfg, baseCfg(), {fromSetup: !!intake});
           renderAll(); if (st.tab==="scoring") renderScoring(); }
         else onboardNeeded = true;
-        if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!isOwner && !(consent && consent.v>=CONSENT_V)) openConsent(); }
+        if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!(consent && consent.v>=CONSENT_V)) openConsent(); }
         applyNav();
       }, ()=>{});
       foodsCol = profileRef.collection("foods");
