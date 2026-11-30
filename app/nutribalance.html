@@ -572,7 +572,8 @@ h1{font-size:19px}
 <script>
 /* ---------- Config & scoring (pure) ---------- */
 const DEFAULT_CFG = {
-  weights:{natural:30, gl:25, protein:20, fiber:15, fat:10},
+  wv:2,   // weights version: before v2 the weights were stored but scoring ignored them
+  weights:{natural:50, gl:27.5, protein:11.25, fiber:6.75, fat:4.5},
   meal:{glGood:12, glBad:40, proteinPer100:5, fiberPer100:1.4, fatGood:35, fatBad:70, friedPenalty:0.3, neutralKcal:80, limitW:0.6, avoidW:0.15,
         upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, seedOil:0.25, seedOilFried:0.4, animalFat:0, unknownFat:0.1,
         gluten:0.15, refinedFlour:0.25, refinedSugar:0.25, otherAvoid:0.15, oliveCooked:0.1},
@@ -593,12 +594,16 @@ function activityFor(date){
 const AVOID = [["gluten","gluten","gluten"],["flour","refinedFlour","harina refinada"],["sugar","refinedSugar","azúcar refinada"],["other","otherAvoid","otros a evitar"]];
 const clamp = x => Math.max(0, Math.min(1, x));
 const clone = o => JSON.parse(JSON.stringify(o));
-function mergeCfg(stored){
-  const out = clone(DEFAULT_CFG); if (!stored) return out;
+function mergeCfg(stored, base=DEFAULT_CFG){
+  const out = clone(base); if (!stored) return out;
   for (const sec of Object.keys(out)){
+    if (!out[sec] || typeof out[sec]!=="object") continue;
     const s = stored[sec] || {};
     for (const k of Object.keys(out[sec])) if (s[k] !== undefined) out[sec][k] = s[k];
   }
+  // weights saved before v2 never reached the score: keep the ones that were actually in use
+  if (!(stored.wv >= 2)) out.weights = clone(base.weights);
+  out.wv = 2;
   return out;
 }
 function fatPenalty(a, m){
@@ -649,7 +654,9 @@ function discServes(a, m){
   return Math.round(k/DISC_KCAL*10)/10;
 }
 const isFatItem = i => i.fatItem || /^(aceite|manteca|ghee|grasa)\b/.test((i.name||"").toLowerCase());
-const FAT_W = (t, m) => t==="semillas" ? m.avoidW : t==="oliva_cocida" ? 1-m.oliveCooked : t==="desconocida" ? 0.7 : 1;
+const seedW = m => guide.seedOilAvoid ? m.avoidW : m.limitW;
+const FAT_W = (t, m) => t==="semillas" ? seedW(m) : t==="oliva_cocida" ? 1-m.oliveCooked : t==="desconocida" ? 0.7 : 1;
+const EXCL_F = [["gluten","gluten"],["azucar","azucar"]];       // intake exclusions that map to per-item flags
 function itemWeight(i, a, m){
   if (i.off || i.removed) return null;
   if (Array.isArray(i.parts) && i.parts.length){                  // saved recipe: the mix of its ingredients
@@ -666,18 +673,20 @@ function itemWeight(i, a, m){
   }
   if (a.friedEdited && !a.fried && /\bfrit[oa]s?\b|fre[ií]r|fritura/i.test(i.name||"") && !isFatItem(i)) return 1;
   const n = (i.name||"").toLowerCase();
+  const ex = guide.excl || [];
+  if (ex.length && Array.isArray(i.f) && EXCL_F.some(([k,f])=>ex.includes(k) && i.f.includes(f))) return m.avoidW;
   const cc = n.match(/chocolate[^\d]*(\d{2})\s*%/);                 // cacao % decides, whatever the estimate said
   if (cc && guide.cacao) return +cc[1]>=guide.cacao ? 1 : +cc[1]>=guide.cacao-15 ? 0.8 : m.limitW;
   if (i.q==="ok") return 1; if (i.q==="limit") return m.limitW; if (i.q==="avoid") return m.avoidW;
   if (i.fatItem || /^(aceite|manteca|ghee|grasa)\b/.test(n)){
     if (/(girasol|ma[ií]z|canola|soja|mezcla|margarina|vegetal)/.test(n)) return guide.seedOilAvoid ? m.avoidW : m.limitW;
     if (/oliva/.test(n)) return /(cocinar|fre[ií]r|saltear|horno|cocci)/.test(n) ? 1-m.oliveCooked : 1;
-    if (/(fre[ií]r|fritura|frito)/.test(n)) return a.fat_type==="semillas" ? m.avoidW : a.fat_type==="desconocida" ? 0.7 : 1;
-    if (/aceite/.test(n) && a.fat_type==="semillas") return m.avoidW;
+    if (/(fre[ií]r|fritura|frito)/.test(n)) return a.fat_type==="semillas" ? seedW(m) : a.fat_type==="desconocida" ? 0.7 : 1;
+    if (/aceite/.test(n) && a.fat_type==="semillas") return seedW(m);
     return 1;
   }
   const ch = n.match(/chocolate[^\d]*(\d{2})\s*%/);
-  if (ch) return +ch[1]>=85 ? 1 : +ch[1]>=70 ? 0.8 : m.limitW;
+  if (ch && guide.cacao == null) return +ch[1]>=85 ? 1 : +ch[1]>=70 ? 0.8 : m.limitW;
   if (/masa madre/.test(n)) return 1;
   if (AVOID_RE.test(n)) return m.avoidW;
   if (LIMIT_RE.test(n)) return m.limitW;
@@ -781,11 +790,18 @@ function qualityPart(a, m){
   const d = flagged.length ? `${Math.round(s*100)}% de calidad · ${flagged.sort((x,y)=>x.w-y.w).map(x=>`${x.name.toLowerCase()}${x.w<=m.avoidW+0.01?" (evitar)":" (limitar)"}${share(x)}`).join(", ")}` : "100% de calidad: todo lo que comiste está dentro de la guía";
   return {s, d, flagged, avoidShare: hasK && tot ? av/tot : null};
 }
+const W_KEYS = ["natural","gl","protein","fiber","fat"];
+function weightsPct(c){                                             // the configured weights, as points out of 100
+  const w = c.weights || DEFAULT_CFG.weights;
+  const tw = W_KEYS.reduce((t,k)=>t + (isNum(w[k]) && w[k]>0 ? w[k] : 0), 0);
+  const src = tw>0 ? w : DEFAULT_CFG.weights, t = tw>0 ? tw : 100;
+  return Object.fromEntries(W_KEYS.map(k=>[k, (isNum(src[k]) && src[k]>0 ? src[k] : 0)/t*100]));
+}
 function scoreMeal(a, c){
   if (!a) return {status:"incomplete", missing:REQ.concat("whole_pct")};
   if (isNum(a.kcal) && a.kcal < c.meal.neutralKcal) return {status:"neutral", score:null, parts:[]};
   const missing = REQ.filter(k => !isNum(a[k]));
-  if (!(a.items||[]).length && !isNum(a.whole_pct) && !NOVA[a.nova]) missing.push("whole_pct");
+  if (!(a.items||[]).length && !isNum(a.whole_pct) && NOVA[a.nova]===undefined) missing.push("whole_pct");
   if (missing.length) return {status:"incomplete", missing};
   const m = c.meal;
   const Q = qualityPart(a, m);
@@ -796,12 +812,13 @@ function scoreMeal(a, c){
   const L = a.fried ? Math.max(0, L0 - m.friedPenalty) : L0;
   const small = a.kcal < 300;
   const nScale = small ? 0.5 : 1, nFloor = small ? 0.5 : 0;   // snacks and desserts: macros matter less
+  const W = weightsPct(c);
   const parts = [
-    {key:"natural", label:"Calidad de ingredientes", w:50, s:Q.s, detail:Q.d},
-    {key:"gl", label:"Carga glucémica", w:27.5, s:G, detail:`CG ${r0(a.glycemic_load)} (óptimo ≤${m.glGood}, cero ≥${m.glBad})`},
-    {key:"protein", label:"Proteína", w:11.25, s:nFloor+nScale*P, detail:`${r0(a.protein_g)} g en ${r0(a.kcal)} kcal: ${r1(a.protein_g/a.kcal*100)} g cada 100 kcal (objetivo ${m.proteinPer100})${small?" · comida chica: pesa la mitad":""}`},
-    {key:"fiber", label:"Fibra", w:6.75, s:nFloor+nScale*F, detail:`${r0(a.fiber_g)} g en ${r0(a.kcal)} kcal: ${r1(a.fiber_g/a.kcal*100)} g cada 100 kcal (objetivo ${m.fiberPer100})`},
-    {key:"fat", label:"Carga grasa", w:4.5, s:nFloor+nScale*L, detail:`${r0(a.fat_g)} g (óptimo ≤${m.fatGood}, cero ≥${m.fatBad})${a.fried?" · frito":""}`}
+    {key:"natural", label:"Calidad de ingredientes", w:W.natural, s:Q.s, detail:Q.d},
+    {key:"gl", label:"Carga glucémica", w:W.gl, s:G, detail:`CG ${r0(a.glycemic_load)} (óptimo ≤${m.glGood}, cero ≥${m.glBad})`},
+    {key:"protein", label:"Proteína", w:W.protein, s:nFloor+nScale*P, detail:`${r0(a.protein_g)} g en ${r0(a.kcal)} kcal: ${r1(a.protein_g/a.kcal*100)} g cada 100 kcal (objetivo ${m.proteinPer100})${small?" · comida chica: pesa la mitad":""}`},
+    {key:"fiber", label:"Fibra", w:W.fiber, s:nFloor+nScale*F, detail:`${r0(a.fiber_g)} g en ${r0(a.kcal)} kcal: ${r1(a.fiber_g/a.kcal*100)} g cada 100 kcal (objetivo ${m.fiberPer100})`},
+    {key:"fat", label:"Carga grasa", w:W.fat, s:nFloor+nScale*L, detail:`${r0(a.fat_g)} g (óptimo ≤${m.fatGood}, cero ≥${m.fatBad})${a.fried?" · frito":""}`}
   ];
   parts.forEach(p => p.pts = p.s * p.w);
   const raw = parts.reduce((t,p)=>t+p.pts,0);
@@ -840,7 +857,7 @@ function scoreDay(list, c){
     }
   }
   // intakes: things eaten within 60 min of each other count as one (a dessert is not another meal)
-  intakeTimes.sort((x,y)=>x-y); let prev=null; for (const t of intakeTimes){ if (prev==null || t-prev >= 60) totals.intakes++; prev=t; }
+  intakeTimes.sort((x,y)=>x-y); let start=null; for (const t of intakeTimes){ if (start==null || t-start >= 60){ totals.intakes++; start=t; } }
   const mods = [];
   if (totals.alcohol>0) mods.push({label:`Alcohol ${r1(totals.alcohol)} u`, pts:-Math.min(c.day.alcoholMax, totals.alcohol*c.day.alcoholPerUnit)});
   totals.disc = Math.round(totals.disc*10)/10;
@@ -921,7 +938,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.32";
+const APP_VERSION = "0.33";
 const CONSENT_V = 1;
 const FT_OK = "carnes, vísceras, pescado, huevo, verduras, frutas, arroz, papa, batata, trigo sarraceno, frutos secos, quesos duros o cremosos, yogur o kéfir natural, pan de masa madre, chocolate ≥85%, miel, dátiles, palta, aceitunas, oliva en crudo, manteca, ghee, grasa, coco";
 const FT_LIMIT = "pan común o integral, masas y tapas de trigo, rebozados, queso crema o untable, crema, chocolate <85%, maní, alcohol, salsas caseras con azúcar";
@@ -981,14 +998,14 @@ const GUIDES = {
     avoid:"pan y masas de harina, pastas, azúcar, golosinas, gaseosas, jugos, cereales de desayuno, ultraprocesados, galletitas, facturas",
     text:"baja en carbohidratos: proteína y verduras no feculentas como base; grasas de buena calidad; feculentos en porción chica; sin harinas ni azúcar",
     pautas:"proteína en cada comida; verduras no feculentas a demanda; feculentos en porción chica, idealmente después de entrenar",
-    cfg:{weights:{natural:25, gl:35, protein:20, fiber:10, fat:10}, meal:{glGood:10, glBad:30, fatGood:45, fatBad:90, gluten:0.1, oliveCooked:0}, day:{starchDinnerPenalty:3}}},
+    cfg:{weights:{natural:45, gl:35, protein:11, fiber:5, fat:4}, meal:{glGood:10, glBad:30, fatGood:45, fatBad:90, gluten:0.1, oliveCooked:0}, day:{starchDinnerPenalty:3}}},
   veg: {name:"Vegetariana", desc:"Sin carnes ni pescados. Legumbres, huevo y lácteos como proteína.", cacao:70, seedOilAvoid:false,
     ok:"verduras, frutas, legumbres, tofu, tempeh, huevo, yogur o kéfir natural, quesos, cereales integrales, arroz, papa, batata, frutos secos, semillas, aceite de oliva, palta, chocolate ≥70%",
     limit:"pan y pastas de harina refinada, quesos procesados, sustitutos de carne procesados, frituras, alcohol, jugos",
     avoid:"carnes, aves, pescados y mariscos (no forman parte de la dieta), ultraprocesados, golosinas, gaseosas, galletitas, facturas, margarina, aderezos industriales",
     text:"vegetariana (sin carne ni pescado): legumbres, huevo, lácteos naturales, tofu o tempeh como proteína; verduras abundantes; cereales integrales; pocos ultraprocesados",
     pautas:"proteína en cada comida combinando legumbres, huevo y lácteos; verduras abundantes; cuidar hierro y B12",
-    cfg:{meal:{gluten:0, refinedFlour:0.2, seedOil:0.15, seedOilFried:0.3, oliveCooked:0}, day:{starchDinnerPenalty:0}}, targets:{fishWeek:0}},
+    cfg:{meal:{gluten:0, refinedFlour:0.2, seedOil:0.15, seedOilFried:0.3, oliveCooked:0}, day:{starchDinnerPenalty:0}, targets:{fishWeek:0}}},
   flex: {name:"Equilibrada", desc:"Sin restricciones. Solo marca frituras, procesados y dulces.", cacao:0, seedOilAvoid:false,
     ok:"carnes, pescado, huevo, verduras, frutas, legumbres, arroz, papa, pastas, pan, cereales, lácteos, quesos, frutos secos, aceites, palta",
     limit:"frituras, fiambres, dulces y postres, alcohol, bebidas azucaradas, comida rápida",
@@ -1011,7 +1028,7 @@ const EXCL = [
 let guide = clone(GUIDES.real);              // reemplazada por la del perfil al cargar
 let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false;
 const gtx = k => (guide.tx && guide.tx[k]) ?? GENERIC_TX[k];
-const qRule = () => `"ok" (${guide.ok}), "limit" (${guide.limit}), "avoid" (${guide.avoid}).`;
+const qRule = () => `"ok" (${guide.ok}), "limit" (${guide.limit}), "avoid" (${guide.avoid}${(dietAvoid||"").trim() ? ", "+dietAvoid.trim() : ""}). Si un componente está en "avoid", es "avoid" aunque también aparezca en otra lista.`;
 function deepMerge(base, over){
   const out = clone(base);
   for (const [sec, v] of Object.entries(over||{})){
@@ -1021,20 +1038,23 @@ function deepMerge(base, over){
   return out;
 }
 const defaultCfg = () => deepMerge(DEFAULT_CFG, guide.cfg || {});
+const baseCfg = () => intake ? guideFromIntake(intake).c : defaultCfg();
 function guideFromIntake(x){
   const base = GUIDES[x.style] || GUIDES.real;
-  const g = clone(base); g.key = x.style; delete g.hidden;
+  const g = clone(base); g.key = base.key; delete g.hidden;
   let c = deepMerge(DEFAULT_CFG, base.cfg || {});
   const goal = GOALS.find(o=>o.k===x.goal) || GOALS[0];
   const kg = +x.weight;
   if (kg>=35 && kg<=250) c.targets.protein = Math.round(kg*goal.pk/5)*5;
   else c.targets.protein = 110;
-  if (x.goal==="glucosa") c.weights = {...c.weights, gl:Math.max(c.weights.gl, 32)};
+  if (x.goal==="glucosa") c.weights = {...c.weights, gl:Math.max(c.weights.gl, 35)};
   if (x.goal==="grasa") c.day.discPenalty = Math.max(c.day.discPenalty, 5);
   const ex = x.excl || [];
+  g.excl = ex.slice();
   if (ex.includes("gluten")) c.meal.gluten = Math.max(c.meal.gluten, 0.15);
   if (ex.includes("aceites de semillas")){ c.meal.seedOil = Math.max(c.meal.seedOil, 0.25); c.meal.seedOilFried = Math.max(c.meal.seedOilFried, 0.4); g.seedOilAvoid = true; }
-  if (isNum(+x.fish) && x.fish!=="") c.targets.fishWeek = Math.max(0, Math.min(14, +x.fish));
+  if (x.fish!=null && x.fish!=="" && isNum(+x.fish)) c.targets.fishWeek = Math.max(0, Math.min(14, +x.fish));
+  if (base.key==="veg") c.targets.fishWeek = 0;
   if (isNum(+x.meals) && x.meals!=="") c.day.maxMeals = Math.max(2, Math.min(6, +x.meals));
   if (/^\d{2}:\d{2}$/.test(x.bed||"")) c.day.bedtime = x.bed;
   const extra = String(x.extra||"").trim();
@@ -1203,7 +1223,7 @@ const FIELDS = [
 function breakdownTable(e){
   if (e.status==="neutral") return `<p class="small muted">Menos de ${cfg.meal.neutralKcal} kcal: se registra pero no puntúa (infusión, snack mínimo). Igual cuenta para alcohol y horario.</p>`;
   if (e.status==="incomplete") return `<p class="small" style="color:var(--mid)">Sin score: faltan ${e.missing.map(k=>FIELDS.find(f=>f[0]===k)?.[1]||k).join(", ")}. Se puede guardar igual; queda como “sin evaluar”.</p>`;
-  return `<table class="bd">${e.parts.map(p=>`<tr><td>${p.label}<div class="why">${esc(p.detail)}</div></td><td class="n">${Math.round(p.s*100)}%</td><td class="n">${r1(p.pts)} / ${r1(p.w/Object.values(cfg.weights).reduce((a,b)=>a+b,0)*100)}</td></tr>`).join("")}</table>`;
+  return `<table class="bd">${e.parts.map(p=>`<tr><td>${p.label}<div class="why">${esc(p.detail)}</div></td><td class="n">${Math.round(p.s*100)}%</td><td class="n">${r1(p.pts)} / ${r1(p.w)}</td></tr>`).join("")}</table>`;
 }
 /* ---------- Body: reactions, check-in, exposures, correlations ---------- */
 const SX = {hinchazon:"Hinchazón", gases:"Gases", pesadez:"Pesadez", acidez:"Acidez", bajon:"Bajón de energía", dolor:"Dolor abdominal"};
@@ -1778,15 +1798,17 @@ function portionable(a){ const it = (a.items||[]).filter(i=>!i.removed); return 
 function applyPortions(a){
   if (!portionable(a)) return;
   const tot = Object.fromEntries(NUTR.map(k=>[k,0]));
+  const gap = new Set();                                              // a nutrient some component has no estimate for
   let wholeK=0, baseK=0;
   for (const i of a.items){
     if (i.off || i.removed) continue;
     const f = itemF(i);
-    for (const k of NUTR) tot[k] += (i.n[k]||0)*f;
+    for (const k of NUTR){ if (isNum(i.n[k])) tot[k] += i.n[k]*f; else gap.add(k); }
     if (Array.isArray(i.parts)){ for (const p of i.parts){ if (p.off || p.removed || isFatItem(p)) continue; const k=(p.n?.kcal||0)*f; baseK += k; if (p.whole) wholeK += k; } }
     else if (!i.fatItem){ baseK += (i.n.kcal||0)*f; if (i.whole) wholeK += (i.n.kcal||0)*f; }
   }
-  for (const k of NUTR) a[k] = Math.round(tot[k]*10)/10;
+  // a missing scoring input leaves the meal "sin evaluar" instead of counting as zero
+  for (const k of NUTR) a[k] = gap.has(k) && REQ.includes(k) ? null : Math.round(tot[k]*10)/10;
   if (baseK>0) a.whole_pct = Math.round(wholeK/baseK*100);
 }
 /* ---------- Saved foods ("Mis comidas") ---------- */
@@ -1945,7 +1967,7 @@ function insights(a, e, ctx={}){
   const best=[], worst=[];
   if (e.status!=="scored") return {best, worst};
   const P = Object.fromEntries(e.parts.map(p=>[p.key,p]));
-  const tw = Object.values(cfg.weights).reduce((x,y)=>x+y,0);
+  const tw = 100;
   const lost = k => P[k] ? (1-P[k].s)*P[k].w/tw*100 : 0;
   const pctDay = v => Math.round(v/cfg.targets.protein*100);
   // strengths
@@ -1989,7 +2011,7 @@ function insightView(a, e, ctx={}){
   if (e.status==="neutral") return `<p class="small muted">Menos de ${cfg.meal.neutralKcal} kcal: queda registrada pero no puntúa. Igual cuenta para alcohol, cafeína y horarios.</p>`;
   if (e.status==="incomplete") return breakdownTable(e);
   const v = verdict(e.score), ins = insights(a, e, ctx);
-  const tw = Object.values(cfg.weights).reduce((x,y)=>x+y,0);
+  const tw = 100;
   const NAMES = {natural:"Comida natural", gl:"Glucosa", protein:"Proteína", fiber:"Fibra", fat:"Carga grasa"};
   const bars = e.parts.map(p=>{ const max=p.w/tw*100, pct=Math.round(p.s*100); const col = pct>=80?"var(--good)":pct>=50?"var(--mid)":"var(--bad)";
     return `<div class="cbar"><span>${NAMES[p.key]||p.label}</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="num">${r0(p.pts)}/${r0(max)}</span></div>`; }).join("");
@@ -3129,8 +3151,8 @@ Devolvé exactamente 3 viñetas ("- "), máximo 35 palabras cada una. Cada una: 
 
 /* ---------- Render: scoring config ---------- */
 function renderScoring(){
-  const c = cfg, tw = Object.values(c.weights).reduce((a,b)=>a+b,0);
-  const w = (k,l,why) => `<tr><td>${l}<div class="why">${why}</div></td><td><input type="number" min="0" step="1" data-cfg="weights.${k}" value="${c.weights[k]}"></td><td class="num muted">${r0(c.weights[k]/tw*100)}%</td></tr>`;
+  const c = st.cfgBase || cfg, tw = Object.values(c.weights).reduce((a,b)=>a+b,0);
+  const w = (k,l,why) => `<tr><td>${l}<div class="why">${why}</div></td><td><input type="number" min="0" step="0.25" data-cfg="weights.${k}" value="${c.weights[k]}"></td><td class="num muted">${r0(c.weights[k]/tw*100)}%</td></tr>`;
   const p = (path,l,why,step=1) => { const v = path.split(".").reduce((o,k)=>o[k],c); return `<tr><td>${l}<div class="why">${why}</div></td><td colspan="2"><input type="${/bedtime|dinnerFrom/.test(path)?"time":"number"}" step="${step}" data-cfg="${path}" value="${v}"></td></tr>`; };
   $("#tab-scoring").innerHTML = `${guidePanel()}
   <div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mis comidas</h2><button class="btn" data-action="libManage">Abrir</button></div>
@@ -3216,19 +3238,31 @@ function renderScoring(){
   <p class="small muted" style="text-align:center">Nutribalance v${APP_VERSION} · <button class="linkbtn" data-action="fbOpen">Enviar feedback</button></p>`;
 }
 function readCfgInputs(){
-  const c = clone(cfg);
+  const c = clone(st.cfgBase || cfg);
+  const errs = [];
   document.querySelectorAll("[data-cfg]").forEach(inp=>{
     const path = inp.dataset.cfg.split("."); let o=c; for (let i=0;i<path.length-1;i++) o=o[path[i]];
     const k = path[path.length-1];
+    if (inp.type!=="time" && String(inp.value).trim()===""){ errs.push(inp.dataset.cfg+" está vacío"); return; }
     o[k] = inp.type==="time" ? inp.value : Number(inp.value);
   });
-  const errs = [];
+  c.wv = 2;
   const tw = Object.values(c.weights).reduce((a,b)=>a+b,0);
   if (!(tw>0) || Object.values(c.weights).some(v=>!(v>=0))) errs.push("los pesos deben ser ≥ 0 y sumar más de 0");
   if (!(c.meal.glBad > c.meal.glGood)) errs.push("CG cero debe ser mayor que CG óptima");
   if (!(c.meal.fatBad > c.meal.fatGood)) errs.push("grasa cero debe ser mayor que grasa óptima");
   if (!(c.meal.proteinPer100>0 && c.meal.fiberPer100>0)) errs.push("densidades de proteína y fibra deben ser > 0");
   ["friedPenalty","upfCap","gluten","refinedFlour","refinedSugar","seedOil","seedOilFried","animalFat","unknownFat","otherAvoid","oliveCooked"].forEach(k=>{ if (!(c.meal[k]>=0 && c.meal[k]<=1)) errs.push(k+" debe estar entre 0 y 1"); });
+  ["limitW","avoidW","glCapFloor","avoidFrom"].forEach(k=>{ if (!(c.meal[k]>=0 && c.meal[k]<=1)) errs.push(k+" debe estar entre 0 y 1"); });
+  if (!(c.meal.avoidSlope>=0)) errs.push("avoidSlope inválido");
+  if (!(c.meal.avoidFrom>0)) errs.push("el tope por algo a evitar tiene que empezar en más de 0");
+  if (!(c.meal.avoidCap>=0 && c.meal.avoidCap<=100)) errs.push("avoidCap debe estar entre 0 y 100");
+  if (!(c.meal.neutralKcal>=0)) errs.push("neutralKcal inválido");
+  ["discBudget","discPenalty","discMax"].forEach(k=>{ if (!(c.day[k]>=0)) errs.push(k+" inválido"); });
+  if (!(c.targets.protein>0 && c.targets.fiber>0)) errs.push("los objetivos de proteína y fibra deben ser > 0");
+  ["plantsWeek","fishWeek"].forEach(k=>{ if (!(c.targets[k]>=0)) errs.push(k+" inválido"); });
+  if (!(c.targets.autoFast===0 || c.targets.autoFast===1)) errs.push("ayuno automático: 1 o 0");
+  if (/^\d{2}:\d{2}$/.test(c.day.bedtime) && toMin(c.day.bedtime) < 18*60) errs.push("hora de dormir: entre las 18:00 y las 04:59");
   if (!/^\d{2}:\d{2}$/.test(c.day.bedtime)) errs.push("hora de dormir inválida"); if (!/^\d{2}:\d{2}$/.test(c.day.dinnerFrom)) errs.push("hora de cena inválida");
   ["alcoholPerUnit","alcoholMax","lateHours","latePenalty","windowHours","windowPenalty","maxMeals","extraMealPenalty","starchDinnerPenalty","caffeineMax"].forEach(k=>{ if(!(c.day[k]>=0)) errs.push(k+" inválido"); });
   return {c, errs};
@@ -3437,6 +3471,7 @@ function renderAll(){
   if (st.closing) renderCloseSheet();
 }
 function setTab(t){
+  if (t!=="scoring") st.cfgBase = null;   // unsaved defaults are dropped when leaving Ajustes
   st.tab = t;
   document.querySelectorAll(".nav button").forEach(b=>b.setAttribute("aria-selected", String(b.dataset.tab===t)));
   ["hoy","semana","historial","cocina","whoop","scoring"].forEach(x=> $("#tab-"+x).hidden = x!==t);
@@ -3613,10 +3648,10 @@ document.addEventListener("click", async e=>{
     case "del": st.confirmDel = null; st.menu = null; try{ await removeMeal(id); }catch{} break;
     case "readWeek": await readWeek(); break;
     case "saveCfg": { const {c,errs}=readCfgInputs(); if (errs.length){ $("#cfgStatus").textContent = "No se guardó: "+errs.join("; ")+"."; break; }
-      readGuideInputs(); cfg = c; context = ($("#ctxText")?.value || "").slice(0,2000); dietAvoid = ($("#avoidText")?.value || "").slice(0,400); supps = ($("#suppText")?.value || "").slice(0,400);
+      readGuideInputs(); cfg = c; st.cfgBase = null; context = ($("#ctxText")?.value || "").slice(0,2000); dietAvoid = ($("#avoidText")?.value || "").slice(0,400); supps = ($("#suppText")?.value || "").slice(0,400);
       let ok = true; try{ await persistProfile(); }catch{ ok = false; }
       renderAll(); renderScoring(); $("#cfgStatus").textContent = ok ? "Guardado · "+cfgVersion(cfg) : "No se pudo guardar. Reintentá."; break; }
-    case "resetCfg": cfg = defaultCfg(); renderScoring(); $("#cfgStatus").textContent = "Valores por defecto cargados. Guardá para aplicarlos."; break;
+    case "resetCfg": st.cfgBase = baseCfg(); renderScoring(); $("#cfgStatus").textContent = "Valores por defecto de tu perfil cargados. Guardá para aplicarlos."; break;
     case "recalc": {
       const v = cfgVersion(cfg); const todo = meals.filter(m=>m.cfgVersion!==v);
       if (!todo.length){ $("#cfgStatus").textContent = "El historial ya está en "+v+"."; break; }
@@ -3812,10 +3847,14 @@ setTab("hoy");
       storeOk = true;
       profileRef.onSnapshot(s=>{
         const first = !profileLoaded; profileLoaded = true;
-        if (s.exists){ const d=s.data(); cfg = mergeCfg(d.cfg); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps;
-          if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false; }
-          else if (isOwner){ guide = clone(GUIDES.ft); guide.key = "ft"; delete guide.hidden; if (typeof d.dietAvoid!=="string") dietAvoid = PLAN_AVOID; consent = {v:CONSENT_V, at:Date.now()}; if (first) persistProfile().catch(()=>{}); }
+        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps;
+          let seed = false;
+          if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false;
+            if (!Array.isArray(guide.excl) && Array.isArray(intake?.excl)) guide.excl = intake.excl.slice(); }
+          else if (isOwner){ guide = clone(GUIDES.ft); guide.key = "ft"; delete guide.hidden; if (typeof d.dietAvoid!=="string") dietAvoid = PLAN_AVOID; consent = {v:CONSENT_V, at:Date.now()}; seed = first; }
           else onboardNeeded = true;
+          cfg = mergeCfg(d.cfg, baseCfg());
+          if (seed) persistProfile().catch(()=>{});
           renderAll(); if (st.tab==="scoring") renderScoring(); }
         else onboardNeeded = true;
         if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!isOwner && !(consent && consent.v>=CONSENT_V)) openConsent(); }

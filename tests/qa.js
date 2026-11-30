@@ -53,7 +53,8 @@ meals=[{date:'2026-10-20',type:'desayuno'},{date:'2026-10-20',type:'almuerzo',sk
 ok(!isComplete('2026-10-20'),'incomplete with cena open');
 meals.push({date:'2026-10-20',type:'cena',skipped:true}); ok(isComplete('2026-10-20'),'complete with skips');
 // 4 config
-ok(mergeCfg({weights:{nova:20,gl:30}}).weights.natural===30 && mergeCfg({weights:{nova:20}}).weights.nova===undefined,'mergeCfg drops legacy keys');
+ok(mergeCfg({weights:{nova:20,gl:30}}).weights.natural===50 && mergeCfg({weights:{nova:20}}).weights.nova===undefined,'mergeCfg drops legacy keys and pre-v2 weights');
+ok(mergeCfg({wv:2,weights:{natural:40,gl:40,protein:10,fiber:5,fat:5}}).weights.gl===40,'mergeCfg keeps v2 weights');
 ok(cfgVersion(C)===cfgVersion(clone(C)),'version stable');
 // 5 whoop
 const csv='Cycle start time,Recovery score %,Resting heart rate (bpm),Heart rate variability (ms),Sleep onset,Asleep duration (min),Nap\\n2026-08-22 00:45:12,61,67,28,2026-08-22 00:45:12,411,false\\n2026-08-22 23:30:00,70,62,33,2026-08-22 23:30:00,450,false\\n2026-08-23 15:00:00,,,,2026-08-23 15:00:00,30,true\\n';
@@ -420,12 +421,67 @@ ok(r.g.key==='veg' && !r.g.hidden && /carnes/.test(r.g.avoid), 'veg guide avoids
 r = guideFromIntake({goal:'glucosa', style:'lowcarb', excl:[], weight:'', meals:'3', fish:'2', bed:''});
 ok(r.c.targets.protein===110 && r.c.weights.gl===35, 'no weight -> 110 g; lowcarb gl weight kept');
 r = guideFromIntake({goal:'glucosa', style:'real', excl:['aceites de semillas'], weight:'70', meals:'3', fish:'3', bed:''});
-ok(r.c.weights.gl===32 && r.c.meal.seedOil===0.25 && r.g.seedOilAvoid===true, 'glucose goal + seed oil exclusion');
+ok(r.c.weights.gl===35 && r.c.meal.seedOil===0.25 && r.g.seedOilAvoid===true, 'glucose goal + seed oil exclusion');
 ok(r.c.day.starchDinnerPenalty===0, 'real guide has no starch-dinner penalty');
 guide = r.g; ok(defaultCfg().meal.gluten===0, 'defaultCfg follows guide preset');
 var meals=[]; var whoop={nights:{}}; var dayMeta={};
 const g2={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,fat_type:'animal',starch:true};
 const dd = scoreDay([{date:'2026-10-29',time:'20:30',type:'cena',attrs:g2}], r.c);
 ok(!dd.mods.some(x=>x.label.startsWith('Feculentos')), 'no starch-dinner mod when penalty is 0');
+
+// ---------- review fixes (0.33) ----------
+{
+const C=DEFAULT_CFG;
+const good={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,fat_type:'animal'};
+// weights drive the score
+const mid={...good,glycemic_load:30};
+const sDef=scoreMeal(mid,C).score;
+const glHeavy=mergeCfg({wv:2,weights:{natural:10,gl:80,protein:5,fiber:3,fat:2}});
+ok(scoreMeal(mid,glHeavy).score < sDef - 10, 'configured weights change the score: '+scoreMeal(mid,glHeavy).score+' vs '+sDef);
+ok(Math.abs(scoreMeal(mid,C).parts.reduce((t,p)=>t+p.w,0)-100)<1e-9, 'part weights are points out of 100');
+ok(scoreMeal(good,C).score===100, 'default weights keep a perfect meal at 100');
+// NOVA 4 without items is scored (low), not "sin evaluar"
+const n4=scoreMeal({...good,whole_pct:null,nova:4},C);
+ok(n4.status==='scored' && n4.score<=5, 'NOVA 4 scored, got '+n4.status+' '+n4.score);
+// vegetarian: no fish target
+let r=guideFromIntake({style:'veg',weight:'70',fish:'3'});
+ok(r.c.targets.fishWeek===0, 'vegetarian fish target 0');
+r=guideFromIntake({style:'real',weight:'70',fish:null});
+ok(r.c.targets.fishWeek===3, 'unanswered fish keeps default');
+ok(guideFromIntake({style:'nope'}).g.key==='real', 'unknown style falls back to real');
+// seed oil follows the guide
+const saved=guide;
+guide=clone(GUIDES.real);
+ok(itemWeight({name:'Aceite de girasol',fatItem:true,ft:'semillas'},{},C.meal)===C.meal.limitW, 'seed oil is "limitar" when the guide does not exclude it');
+guide=clone(GUIDES.ft);
+ok(itemWeight({name:'Aceite de girasol',fatItem:true,ft:'semillas'},{},C.meal)===C.meal.avoidW, 'seed oil is "evitar" in the guide that excludes it');
+// flex guide (cacao 0): chocolate is not penalized by % rules
+guide=clone(GUIDES.flex);
+ok(itemWeight({name:'Chocolate 60%'},{},C.meal)===1, 'flex guide: no cacao rule');
+// intake exclusions reach item meals
+const gx=guideFromIntake({style:'real',weight:'70',excl:['gluten']});
+guide=gx.g;
+const pan={name:'Fideos de trigo',q:'ok',f:['gluten','harina'],n:{kcal:600}};
+ok(itemWeight(pan,{},gx.c.meal)===gx.c.meal.avoidW, 'excluded gluten component is "evitar"');
+const qm=scoreMeal({kcal:600,protein_g:20,fiber_g:4,fat_g:10,glycemic_load:20,items:[pan]},gx.c);
+ok(qm.score<=55, 'gluten-excluded meal capped, got '+qm.score);
+guide=clone(GUIDES.real);
+ok(itemWeight(pan,{},C.meal)===1, 'without the exclusion the same component is fine');
+guide=saved;
+// portions: a missing nutrient leaves the meal unscored instead of zero
+const pa={items:[{name:'Guiso',size:'M',n:{kcal:600,protein_g:null,carbs_g:null,fiber_g:null,sugar_g:null,fat_g:null,glycemic_load:null}}]};
+applyPortions(pa);
+ok(pa.kcal===600 && pa.protein_g===null && scoreMeal(pa,C).status==='incomplete', 'portions keep missing nutrients null');
+// intakes within 60 min of the first one of a group
+const D='2026-10-29', mm=t=>({date:D,time:t,type:'almuerzo',attrs:good});
+ok(scoreDay([mm('12:00'),mm('12:50'),mm('13:40'),mm('14:30')],C).totals.intakes===2, 'grazing over 2.5 h is not a single intake');
+ok(scoreDay([mm('12:00'),mm('12:40')],C).totals.intakes===1, 'dessert within 60 min is still one intake');
+// reset uses the intake, not the owner defaults
+intake={style:'veg',weight:'70',goal:'mejor'}; guide=guideFromIntake(intake).g;
+const b=baseCfg();
+ok(b.targets.protein===100 && b.targets.fishWeek===0, 'baseCfg follows the intake: '+b.targets.protein+'/'+b.targets.fishWeek);
+ok(mergeCfg({wv:2,targets:{fiber:30}},b).targets.protein===100, 'missing stored keys come from the user base, not the owner');
+intake=null; guide=saved;
+}
 `);
-console.log(pass+" passed, "+fail+" failed (guides)");
+console.log(pass+" passed, "+fail+" failed (guides + review fixes)");

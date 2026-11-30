@@ -10,15 +10,19 @@ El número lo calcula la app con reglas fijas y visibles. Claude no decide el pu
 
 - Calidad de ingredientes: 50%. Promedio de los componentes ponderado por sus calorías. Dentro de la guía vale 1, a limitar 0,6, a evitar 0,15 (valores por defecto, editables).
 - Carga glucémica: 27,5%.
-- Proteína, fibra y grasa: 22,5%. Proteína y fibra se miden por densidad (gramos cada 100 kcal), así una comida chica y una grande se miden igual.
+- Proteína, fibra y grasa: 22,5% (11,25 + 6,75 + 4,5). Proteína y fibra se miden por densidad (gramos cada 100 kcal), así una comida chica y una grande se miden igual.
+
+Son los pesos por defecto. Se pueden cambiar en Ajustes y la guía "Baja en carbohidratos" y el objetivo "Cuidar la glucosa" le dan más peso a la carga glucémica. Se normalizan a 100.
+
+Cuando la comida tiene componentes, la calidad sale de la clasificación de cada uno. Cuando no los tiene, sale de la parte de alimentos naturales (o NOVA) menos las penalidades del perfil: gluten, harinas, azúcar, aceites de semillas, oliva cocido y exclusiones personales.
 
 Tres topes, para que los buenos macros no escondan un problema:
 
 - El puntaje nunca supera la calidad.
 - Si lo que está "a evitar" pasa del 10% de las calorías, la comida no pasa de 55 y baja 5 puntos por cada 10% adicional.
-- Con carga glucémica alta, la comida tiene un máximo (60 con CG 40 o más).
+- Con carga glucémica alta, la comida tiene un máximo (60 con CG 40 o más). No se aplica a comidas de menos de 300 kcal: una fruta sola no es una comida de glucosa alta.
 
-En comidas de menos de 300 kcal los macros pesan la mitad. Las de menos de 80 kcal son neutras. Si falta un dato, la comida queda "sin evaluar", nunca en cero.
+En comidas de menos de 300 kcal los macros pesan la mitad. Las de menos de 80 kcal son neutras. Si falta un dato, la comida queda "sin evaluar", nunca en cero. Lo mismo al ajustar porciones: si un componente no tiene proteína, fibra, grasa o carga glucémica, no se cuenta como cero.
 
 ## Porciones
 
@@ -34,14 +38,18 @@ Promedio de las comidas ponderado por calorías, menos modificadores:
 - porciones discrecionales por encima del presupuesto;
 - feculentos en la cena sin actividad física, solo en las guías que lo penalizan.
 
-La cantidad de ingestas se informa pero no resta. Lo que se come dentro de 60 minutos cuenta como una sola ingesta.
+La cantidad de ingestas se informa pero no resta. Lo que se come dentro de los 60 minutos de la primera ingesta de un grupo cuenta como una sola.
+
+El día lógico termina a las 05:00: lo que se come antes cuenta para el día anterior.
 
 ## Qué cambia según el perfil
 
-- Las listas "dentro de la guía / a limitar / a evitar" que recibe Claude.
+- Las listas "dentro de la guía / a limitar / a evitar" que recibe Claude. La lista personal de exclusiones se suma a "a evitar".
+- Exclusiones del perfil inicial: un componente con gluten o azúcar agregada cuenta como "a evitar" si el perfil los excluye. Los aceites de semillas cuentan como "a evitar" solo en guías que los excluyen; en las demás, "a limitar".
 - Penalidades específicas: gluten, harinas refinadas, aceites de semillas, oliva cocido, ultraprocesados.
-- Umbral de chocolate según el porcentaje de cacao.
-- Objetivos informativos: proteína diaria (peso × factor según objetivo), fibra, pescado y plantas por semana.
+- Umbral de chocolate según el porcentaje de cacao (la guía Equilibrada no lo usa).
+- Objetivos informativos: proteína diaria (peso × factor según objetivo), fibra, pescado (0 en la guía vegetariana) y plantas por semana.
+- "Restaurar valores por defecto" vuelve a los valores que salen del perfil inicial, no a los de otra persona.
 
 ## Referencias
 
