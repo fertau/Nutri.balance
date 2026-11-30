@@ -34,9 +34,9 @@ Promedio de las comidas ponderado por calorías, menos modificadores:
 
 - alcohol, por unidad estándar de 10 g;
 - última ingesta demasiado cerca de la hora de dormir;
-- ventana de ingesta mayor a la configurada;
 - porciones discrecionales por encima del presupuesto;
-- feculentos en la cena sin actividad física, solo en las guías que lo penalizan.
+- ventana de ingesta mayor a la elegida, solo si el usuario eligió esa regla;
+- feculentos en la cena sin actividad física, solo si el usuario eligió esa regla o su guía la trae.
 
 La cantidad de ingestas se informa pero no resta. Lo que se come dentro de los 60 minutos de la primera ingesta de un grupo cuenta como una sola.
 
@@ -46,7 +46,9 @@ El día lógico termina a las 05:00: lo que se come antes cuenta para el día an
 
 - Las listas "dentro de la guía / a limitar / a evitar" que recibe Claude. La lista personal de exclusiones se suma a "a evitar".
 - Exclusiones del perfil inicial: un componente con gluten o azúcar agregada cuenta como "a evitar" si el perfil los excluye. Los aceites de semillas cuentan como "a evitar" solo en guías que los excluyen; en las demás, "a limitar".
-- Penalidades específicas: gluten, harinas refinadas, aceites de semillas, oliva cocido, ultraprocesados.
+- Condiciones a cuidar: glucosa (más peso a la carga glucémica), vesícula (límite de grasa más bajo), colesterol (grasa animal y frituras restan), reflujo (cena tardía resta más), presión (lo muy salado pasa a "a limitar"), colon irritable (activa el registro de síntomas).
+- Penalidades específicas: gluten, harinas refinadas, aceites de semillas, oliva cocido, ultraprocesados. Por defecto gluten y oliva cocido no penalizan.
+- El pan de masa madre solo queda exento si la guía lo lista como "dentro de la guía".
 - Umbral de chocolate según el porcentaje de cacao (la guía Equilibrada no lo usa).
 - Objetivos informativos: proteína diaria (peso × factor según objetivo), fibra, pescado (0 en la guía vegetariana) y plantas por semana.
 - "Restaurar valores por defecto" vuelve a los valores que salen del perfil inicial, no a los de otra persona.

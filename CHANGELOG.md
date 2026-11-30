@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.34 — 2026-11-30
+
+Primera versión pensada para terceros: nada del código depende de una persona.
+
+- Perfil inicial nuevo: objetivo, estilo, qué tenés que cuidar (glucosa, vesícula, colesterol, reflujo, presión, colon irritable), alergias e intolerancias, rutina (incluye para cuántas personas cocinás), reglas opcionales (ventana horaria, feculentos de noche solo con actividad, no desayunar) y qué más registrar.
+- Valores por defecto neutros. Las reglas de ventana, feculentos en la cena y ayuno solo se activan si el usuario las elige. Las configuraciones de testers con los valores anteriores se migran solas.
+- Sin guía personal ni datos de salud en el código. Un perfil guardado antes del perfil inicial conserva su guía y su configuración.
+- Módulos opcionales: síntomas digestivos y hábitos. Whoop queda apagado por ahora.
+- Ajustes en dos niveles: Tu perfil arriba, los números en Avanzado (plegado). Los pesos del puntaje se pueden editar.
+- El día muestra tantas franjas como comidas eligió el usuario. La semana muestra solo los indicadores que aplican.
+- Ideas, atajos y sugerencias respetan las exclusiones del perfil. Textos sin nombres propios ni apps puntuales.
+- Errores corregidos: Escape y tocar afuera descartaban lo escrito, Repetir copiaba la reacción, Cerrar el día no aparecía después de medianoche, Reintentar perdía la foto, guardados de hábitos que se pisaban, check-in con valores vacíos, lectura semanal en la semana equivocada, errores de guardado sin aviso, perfil escrito antes de cargarse, "hoy tengo" que no vencía, "null" en mejoras, duplicados unificados que se perdían de la selección, y un componente sin carga glucémica que dejaba la comida sin evaluar (regresión de 0.33).
+- La página habla con la plataforma por un solo adaptador (`Platform`), base para una versión fuera de claude.ai. `dev/` permite probarla localmente.
+
 ## 0.33 — 2026-11-30
 
 Correcciones de la revisión de código (puntaje y perfil):

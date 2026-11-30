@@ -981,7 +981,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.33";
+const APP_VERSION = "0.34";
 const CONSENT_V = 1;
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -3504,7 +3504,7 @@ function renderDay(){
         ${meter("Proteína", ds.totals.protein, cfg.targets.protein, "g")}
         ${meter("Fibra", ds.totals.fiber, cfg.targets.fiber, "g")}
         <div class="meter"><div class="lbl"><span>Ingestas</span><span class="num">${ds.totals.intakes} / ${cfg.day.maxMeals}</span></div></div>
-        <div class="meter"><div class="lbl"><span>Ventana</span><span class="num">${ds.win!=null?r1(ds.win/60)+" h":"–"}</span></div></div>
+        ${cfg.day.windowPenalty>0 ? `<div class="meter"><div class="lbl"><span>Ventana</span><span class="num">${ds.win!=null?r1(ds.win/60)+" h":"–"} / ${cfg.day.windowHours} h</span></div></div>` : ""}
         <div class="meter"><div class="lbl"><span>Plantas</span><span class="num">${plants}</span></div></div>
       </div>
     </div>
@@ -3872,7 +3872,7 @@ async function loadInbox(){
     }
     rows.sort((a,b)=>(b.at||0)-(a.at||0));
     let names = {};
-    try{ const u = await claude.use("user"); if (u?.profiles) names = await u.profiles([...new Set(rows.map(r=>r.who))]); }catch{}
+    try{ const u = await Platform.use("user"); if (u?.profiles) names = await u.profiles([...new Set(rows.map(r=>r.who))]); }catch{}
     inbox = {loading:false, rows, names};
   }catch(e){ inbox = {loading:false, rows:[], err:e?.code||"error"}; }
   renderInbox();
@@ -3940,16 +3940,28 @@ function applyNav(){
   w.style.display = show ? "" : "none";
   if (!show && st.tab==="whoop") setTab("hoy");
 }
+/* ---------- Platform ---------- */
+// The page only uses three capabilities: "db" (documents), "sample" (Claude) and "user" (identity).
+// On claude.ai they come from the artifact runtime. Another host (local dev, a standalone build) can set
+// window.NB_PLATFORM = {use: async name => capability} with the same shapes; see docs/arquitectura.md.
+const Platform = {
+  async use(name){
+    const host = (typeof window!=="undefined" && window.NB_PLATFORM) || (typeof claude!=="undefined" ? claude : null);
+    if (!host?.use) return null;
+    try{ return await host.use(name); }catch{ return null; }
+  }
+};
+
 /* ---------- Boot ---------- */
 try{ $("#brandIcon").src = document.querySelector('link[rel="apple-touch-icon"]').href; }catch{}
 setTab("hoy");
 (async () => {
   const banner = msg => $("#banner").innerHTML = msg ? `<div class="banner">${msg}</div>` : "";
   try{
-    const user = await claude.use("user");
-    uid = user ? await user.id() : null;
-    isOwner = user ? await user.isOwner().catch(()=>false) : false;
-    db = await claude.use("db");
+    const user = await Platform.use("user");
+    try{ uid = user ? await user.id() : null; }catch{ uid = null; }
+    try{ isOwner = user ? !!(await user.isOwner()) : false; }catch{ isOwner = false; }   // only opens the feedback inbox
+    db = await Platform.use("db");
     if (db && uid){
       profileRef = db.doc("data/users/"+uid+"/profile");
       mealsCol = profileRef.collection("meals");
@@ -3965,7 +3977,7 @@ setTab("hoy");
         else onboardNeeded = true;
         if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!(consent && consent.v>=CONSENT_V)) openConsent(); }
         applyNav();
-      }, ()=>{});
+      }, ()=>{ banner("No se pudo leer tu perfil. Recargá la página; hasta entonces no se guardan cambios de configuración."); });
       foodsCol = profileRef.collection("foods");
       foodsCol.onSnapshot(s=>{ foods = s.docs.map(d=>({id:d.id, ...clone(d.data())})); if (st.sheet?.mode==="lib" && st.sheet.view==="list") renderLibSheet(); else if (st.sheet?.mode==="recipe") renderRecipeSheet(); else renderLibPick(); if (st.tab==="scoring") renderScoring(); if (st.tab==="cocina") renderKitchen(); }, ()=>{});
       const kitchenCol = profileRef.collection("kitchen"); pantryRef = kitchenCol.doc("pantry"); shopRef = kitchenCol.doc("shopping"); catRef = kitchenCol.doc("catalog");
@@ -3983,7 +3995,7 @@ setTab("hoy");
     }
   }catch{ banner("Sin almacenamiento disponible en esta vista: lo que registres se pierde al cerrar."); }
   try{
-    sample = await claude.use("sample");
+    sample = await Platform.use("sample");
     if (sample){ const lim = await sample.limits().catch(()=>null); canImages = !!lim?.images; imgMax = Math.max(1, lim?.images?.maxCount || 1); }
     if (st.sheet) renderSheet();
   }catch{ sample = null; }
