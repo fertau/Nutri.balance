@@ -1029,7 +1029,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.39";
+const APP_VERSION = "0.40";
 const CONSENT_V = 1;
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -1439,19 +1439,23 @@ function symptomCounts(){
 }
 
 /* UI: reaction on meal card */
+// light: nothing else to ask · normal: optional detail · heavy: ask what happened
+const sxChips = m => `<div class="sxs"><span class="small muted" style="width:100%">¿Qué sentiste?</span>${Object.entries(SX).map(([k,l])=>`<button class="chip" data-action="sx" data-id="${m.id}" data-s="${k}" aria-pressed="${(m.reaction?.sx||[]).includes(k)}">${l}</button>`).join("")}<button class="linkbtn" data-action="reactDone" data-id="${m.id}">Listo</button></div>`;
+const wantsSx = m => m.reaction?.feel==="heavy" || st.reactDetail===m.id;
 function reactionBlock(m){
   if (!modOn("sintomas") || m.skipped || m.pending || m.evalError) return "";
   const r = m.reaction;
   const ageMin = (Date.now() - new Date(m.date+"T"+(m.time||"12:00")).getTime())/60000;
   const editing = st.reactEdit===m.id;
   if (r?.feel && !editing){
-    return `<div class="react done"><span>Te cayó <b class="f-${r.feel}">${FEEL[r.feel].toLowerCase()}</b>${(r.sx||[]).length?" · "+r.sx.map(s=>SX[s].toLowerCase()).join(", "):""}</span><button class="linkbtn" data-action="reactEdit" data-id="${m.id}">Cambiar</button></div>`;
+    const addSx = r.feel==="ok" && !(r.sx||[]).length ? `<button class="linkbtn" data-action="reactDetail" data-id="${m.id}">Agregar síntomas</button>` : "";
+    return `<div class="react done"><span>Te cayó <b class="f-${r.feel}">${FEEL[r.feel].toLowerCase()}</b>${(r.sx||[]).length?" · "+r.sx.map(s=>SX[s].toLowerCase()).join(", "):""}</span><span class="row" style="gap:12px">${addSx}<button class="linkbtn" data-action="reactEdit" data-id="${m.id}">Cambiar</button></span></div>`;
   }
   if (!r?.feel && !editing && (ageMin < 45 || ageMin > 4*24*60)) return "";
   return `<div class="react">
     <div class="react-q">¿Cómo te cayó?</div>
     <div class="feel" role="group">${Object.entries(FEEL).map(([k,l])=>`<button data-action="feel" data-id="${m.id}" data-f="${k}" aria-pressed="${r?.feel===k}">${l}</button>`).join("")}</div>
-    ${r?.feel ? `<div class="sxs">${Object.entries(SX).map(([k,l])=>`<button class="chip" data-action="sx" data-id="${m.id}" data-s="${k}" aria-pressed="${(r.sx||[]).includes(k)}">${l}</button>`).join("")}<button class="linkbtn" data-action="reactDone" data-id="${m.id}">Listo</button></div>` : ""}
+    ${r?.feel && wantsSx(m) ? sxChips(m) : ""}
   </div>`;
 }
 async function saveReaction(m){
@@ -1782,8 +1786,8 @@ function shutClose(){ st.closing = null; st.habitsOpen = null; $("#sheetRoot").i
 function renderCloseSheet(){
   const d = st.closing; if (!d) return;
   const ms = byDay(d).filter(m=>!m.skipped);
-  const pend = ms.filter(m=>!m.reaction?.feel);
-  const done = ms.filter(m=>m.reaction?.feel);
+  const pend = ms.filter(m=>!m.reaction?.feel || (st.reactEdit===m.id && wantsSx(m)));
+  const done = ms.filter(m=>!pend.includes(m));
   const ss = slotState(d), open = SLOTS.filter(x=>ss[x.k]==="open");
   const c = st.checkinDraft;
   const seg = (k, vals, labels) => `<div class="seg5" role="group">${vals.map((v,i)=>`<button data-action="chk" data-k="${k}" data-v="${v}" aria-pressed="${c[k]===v}">${labels[i]}</button>`).join("")}</div>`;
@@ -1792,7 +1796,7 @@ function renderCloseSheet(){
     <div class="grab"></div>
     <div class="row" style="justify-content:space-between"><h3>Cerrar ${esc(dayLabel(d).toLowerCase())}</h3><button class="linkbtn" data-action="closeDone">Listo</button></div>
     ${modOn("sintomas") ? `<section><h4>¿Cómo te cayó?</h4>
-      ${pend.length ? pend.map(m=>`<div class="cd-meal"><div class="cd-t">${esc(m.attrs?.title||m.text||"Comida")}<span>${SLOT[mealType(m)]?.l||""} · ${esc(m.time||"")}</span></div><div class="feel" role="group">${Object.entries(FEEL).map(([k,l])=>`<button data-action="feel" data-id="${m.id}" data-f="${k}">${l}</button>`).join("")}</div></div>`).join("") : `<p class="small muted">Todas las comidas tienen respuesta.</p>`}
+      ${pend.length ? pend.map(m=>`<div class="cd-meal"><div class="cd-t">${esc(m.attrs?.title||m.text||"Comida")}<span>${SLOT[mealType(m)]?.l||""} · ${esc(m.time||"")}</span></div><div class="feel" role="group">${Object.entries(FEEL).map(([k,l])=>`<button data-action="feel" data-id="${m.id}" data-f="${k}" aria-pressed="${m.reaction?.feel===k}">${l}</button>`).join("")}</div>${m.reaction?.feel && wantsSx(m) ? sxChips(m) : ""}</div>`).join("") : `<p class="small muted">Todas las comidas tienen respuesta.</p>`}
       ${done.length ? `<p class="small muted" style="margin:6px 0 0">${done.map(m=>`${esc(m.attrs?.title||"")}: ${FEEL[m.reaction.feel].toLowerCase()}`).join(" · ")}</p>` : ""}
     </section>
     <section><h4>¿Cómo estuvo la panza?</h4>
@@ -3726,9 +3730,13 @@ document.addEventListener("click", async e=>{
     case "sup": setHabits(st.day, h=>{ const s=new Set(h.sup||[]); s.has(b.dataset.s)?s.delete(b.dataset.s):s.add(b.dataset.s); h.sup=[...s]; }); break;
     case "habCopy": { const y = habitsOf(addDays(st.day,-1)); if (y) setHabits(st.day, h=>Object.assign(h, clone(y))); break; }
     case "addDrink": { const ta=$("#cText"); if (!ta || !st.sheet) break; const v=ta.value.trimEnd(); ta.value = v + (v ? "\n" : "") + "Bebida: " + b.dataset.d; st.sheet.text = ta.value; growText(ta); ta.focus(); break; }
-    case "feel": { const m=find(); if(!m) break; m.reaction = {...(m.reaction||{}), feel:b.dataset.f, sx:m.reaction?.sx||[], at:Date.now()}; st.reactEdit = m.id; renderAll(); await saveReaction(m); break; }
+    case "feel": { const m=find(); if(!m) break; const f=b.dataset.f;
+      m.reaction = {...(m.reaction||{}), feel:f, sx: f==="light" ? [] : (m.reaction?.sx||[]), at:Date.now()};
+      st.reactEdit = f==="heavy" ? m.id : null; st.reactDetail = null;
+      renderAll(); if (st.closing) renderCloseSheet(); await saveReaction(m); break; }
+    case "reactDetail": st.reactEdit = id; st.reactDetail = id; renderAll(); if (st.closing) renderCloseSheet(); break;
     case "sx": { const m=find(); if(!m||!m.reaction) break; const sx=new Set(m.reaction.sx||[]); sx.has(b.dataset.s)?sx.delete(b.dataset.s):sx.add(b.dataset.s); m.reaction.sx=[...sx]; if (m.reaction.sx.length && m.reaction.feel==="light") m.reaction.feel="ok"; renderAll(); await saveReaction(m); break; }
-    case "reactDone": st.reactEdit=null; renderAll(); break;
+    case "reactDone": st.reactEdit=null; st.reactDetail=null; renderAll(); if (st.closing) renderCloseSheet(); break;
     case "reactEdit": st.reactEdit=id; renderAll(); break;
     case "checkinOpen": st.checkinOpen=st.day; st.checkinDraft={...(dayMeta[st.day]?.checkin||{})}; renderDay(); break;
     case "checkinClose": st.checkinOpen=null; renderDay(); break;

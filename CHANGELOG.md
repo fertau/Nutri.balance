@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.40 — 2026-11-30
+
+- "¿Cómo te cayó?": con Liviano se guarda y no pregunta nada más. Con Normal se guarda y ofrece "Agregar síntomas" por si querés detallar. Con Pesado pregunta "¿Qué sentiste?" (hinchazón, gases, pesadez, acidez, bajón, dolor). Igual en "Cerrar el día".
+
 ## 0.39 — 2026-11-30
 
 Resumen primero, detalle al tocar (Día, comida y resultado):
