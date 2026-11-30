@@ -7,6 +7,7 @@ Resumen primero, detalle al tocar (Día, comida y resultado):
 - Día: los descuentos se resumen en una línea ("−8 en el día: última ingesta 21:00"); la lista completa va a "Detalle del día". Sale el cartel "Día completo" y "Cerrar el día" pasa a ser un botón secundario.
 - Cada comida ocupa una fila (puntaje, nombre, hora y kcal). Al tocarla se ven los datos, la frase del veredicto, lo principal a mejorar y "Para la próxima"; lo demás está en "Ver análisis completo".
 - Resultado al registrar: lo mismo, y "Guardar" queda fijo abajo, siempre a la vista.
+- La fila de cada comida suma cinco íconos chicos, uno por parte del puntaje (ingredientes, glucosa, proteína, fibra y grasa), en verde si cumpliste, ámbar a medias o rojo si no. Los mismos íconos aparecen en "Cómo se compone el puntaje". En pantallas muy angostas la hora se ve al abrir la comida.
 - Con una semana de comidas en un teléfono de 375 px: el Día pasa de 2 a 1,3 pantallas, una comida abierta de 3,2 a 1,9 y el resultado de 2,1 a 1,4.
 
 ## 0.38 — 2026-11-30
