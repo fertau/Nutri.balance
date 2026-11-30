@@ -546,6 +546,7 @@ r=guideFromIntake({style:'custom',customStyle:ps.option,weight:'70',fish:'3'});
 ok2(r.g.key==='custom' && r.g.name==='Dieta vegana' && r.c.targets.fishWeek===0 && /lácteos/.test(r.avoidList), 'custom style: guide, no fish target, exclusions');
 guide=r.g; ok2(!foodAllowed('Pollo grillado') && !foodAllowed('yogur natural') && foodAllowed('lentejas'), 'custom vegan style filters suggestions');
 ok2(cleanProposal('style',{feedback:'Mejor hablarlo con un profesional.',option:null}).option===null, 'risky request gets no option');
+ok2(guideFromIntake({style:'real',weight:'72,5',goals:['mejor']}).c.targets.protein===100 && guideFromIntake({style:'real',weight:'72.5',goals:['mejor']}).c.targets.protein===100, 'weight accepts decimals with comma or dot');
 guide=guideFromIntake({style:'medit',excl:['lacteos','alcohol']}).g;
 ok2(hintFor('Proteína + fruta: huevos, yogur natural, queso, frutos secos')==='Proteína + fruta: huevos, frutos secos', 'hints drop excluded foods');
 ok2(!foodAllowed('vino tinto') && foodAllowed('agua'), 'alcohol exclusion filters drinks');

@@ -75,6 +75,13 @@ label.f input,label.f select{color:var(--ink);width:100%}
 
 /* hero */
 .hero{display:flex;flex-direction:column;gap:10px}
+.dayx{margin-top:10px}
+.dayx>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;font-weight:700;font-size:14px;color:var(--muted)}
+.dayx>summary::-webkit-details-marker{display:none}
+.dayx>summary::after{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px)}
+.dayx[open]>summary::after{transform:rotate(-135deg)}
+.dayx .meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px 16px;margin:4px 0 8px}
+.mods:empty{display:none}
 .hero .meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px 16px}
 .meters{display:grid;gap:9px;min-width:0}
 .meter .lbl{display:flex;justify-content:space-between;gap:8px;white-space:nowrap;font-size:12px;color:var(--muted);font-weight:600}
@@ -207,6 +214,13 @@ details.acct[open]{padding-bottom:10px}
 .fb-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .fb-t{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:480px){.opt b{font-size:15px}.opt span{font-size:13.5px}.gate .gq{font-size:15px}}
+.tour-hi{z-index:45!important;box-shadow:0 0 0 4px var(--surface),0 0 0 7px var(--accent),0 0 0 100vmax rgba(10,20,15,.55)!important;border-radius:16px}
+.tour-hi:not(.fab):not(.nav){position:relative}
+.tour-block{position:fixed;inset:0;z-index:46}
+.tour-card{position:fixed;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));bottom:calc(var(--nav) + 24px + env(safe-area-inset-bottom,0px));z-index:50;max-width:520px;margin:0 auto;background:var(--surface);border-radius:20px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
+.tour-card.at-top{bottom:auto;top:calc(16px + env(safe-area-inset-top,0px))}
+.tour-card h3{font-size:20px}
+.tour-card p{margin:0;color:var(--muted)}
 .adv>summary{cursor:pointer;list-style:none}.adv>summary::-webkit-details-marker{display:none}.adv>summary::after{content:" ▾";color:var(--muted)}.adv[open]>summary::after{content:" ▴"}
 .scrim{position:fixed;inset:0;background:rgba(10,20,15,.42);z-index:30}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-height:92%;overflow-y:auto;background:var(--surface);border-radius:24px 24px 0 0;padding:10px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));box-shadow:0 -8px 30px rgba(0,0,0,.18)}
@@ -599,6 +613,7 @@ h1{font-size:19px}
 
 <div id="sheetRoot"></div>
 <div id="gateRoot"></div>
+<div id="tourRoot"></div>
 
 <script>
 /* ---------- Config & scoring (pure) ---------- */
@@ -1011,7 +1026,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.36";
+const APP_VERSION = "0.37";
 const CONSENT_V = 1;
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -1089,7 +1104,7 @@ const EXCL = [
   ["frutos secos","Frutos secos"],["mani","Maní"],["huevo","Huevo"],["azucar","Azúcar agregada"],["alcohol","Alcohol"],["aceites de semillas","Aceites de semillas"],["edulcorantes","Edulcorantes"]
 ];
 let guide = clone(GUIDES.real);              // reemplazada por la del perfil al cargar
-let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false;
+let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false, tourDone = false;
 const gtx = k => (guide.tx && guide.tx[k]) ?? GENERIC_TX[k];
 let mods = null;                                                    // optional modules: {sintomas, habitos}
 const modOn = k => mods ? !!mods[k] : intake ? !!intake.mods?.[k] : profileLoaded && !onboardNeeded;   // legacy profiles without setup keep every module
@@ -1139,7 +1154,7 @@ function guideFromIntake(x){
   let c = deepMerge(DEFAULT_CFG, base.cfg || {});
   const goals = intakeGoals(x), has = k => goals.some(o=>o.k===k);
   const pk = goals.length ? Math.max(...goals.map(o=>+o.pk || 1.4)) : GOALS[0].pk;
-  const kg = +x.weight;
+  const kg = parseFloat(String(x.weight ?? "").replace(",", "."));
   if (kg>=35 && kg<=250) c.targets.protein = Math.round(kg*pk/5)*5;
   else c.targets.protein = 110;
   if (has("glucosa") || goals.some(o=>o.gl)) c.weights = {...c.weights, gl:Math.max(c.weights.gl, 35)};
@@ -1210,7 +1225,7 @@ async function removeFood(id){
 function resolvePicks(picks){ return (picks||[]).map(x=>({food:foods.find(f=>f.id===x.id), units:x.units})).filter(x=>x.food && x.units>0); }
 async function persistProfile(){
   if (storeOk && !profileLoaded) throw {code:"profile_not_loaded"};   // never overwrite a profile we haven't read
-  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, mods, updatedAt:Date.now()});
+  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, mods, tourDone, updatedAt:Date.now()});
 }
 
 /* ---------- Estimation ---------- */
@@ -3384,7 +3399,7 @@ function renderScoring(){
     <button class="btn ghost" data-action="resetCfg">Restaurar valores por defecto</button>
     <span class="small muted" id="cfgStatus" role="status"></span>
   </div>
-  <p class="small muted" style="text-align:center">Nutribalance v${APP_VERSION} · <button class="linkbtn" data-action="fbOpen">Enviar feedback</button></p>`;
+  <p class="small muted" style="text-align:center">Nutribalance v${APP_VERSION} · <button class="linkbtn" data-action="tourStart">Ver el tutorial</button> · <button class="linkbtn" data-action="fbOpen">Enviar feedback</button></p>`;
 }
 function readCfgInputs(){
   const c = clone(st.cfgBase || cfg);
@@ -3579,17 +3594,19 @@ function renderDay(){
       <div class="meters">
         ${meter("Proteína", ds.totals.protein, cfg.targets.protein, "g")}
         ${meter("Fibra", ds.totals.fiber, cfg.targets.fiber, "g")}
+      </div>
+    </div>
+    <details class="dayx"><summary>Detalle del día</summary><div class="meters">
         <div class="meter"><div class="lbl"><span>Ingestas</span><span class="num">${ds.totals.intakes} / ${cfg.day.maxMeals}</span></div></div>
         ${cfg.day.windowPenalty>0 ? `<div class="meter"><div class="lbl"><span>Ventana</span><span class="num">${ds.win!=null?r1(ds.win/60)+" h":"–"} / ${cfg.day.windowHours} h</span></div></div>` : ""}
         <div class="meter"><div class="lbl"><span>Plantas</span><span class="num">${plants}</span></div></div>
       </div>
-    </div>
-    ${ds.notes ? `<div class="notes">${[["Comidas",ds.notes.comida,"promedio de lo que comiste"],["Calidad",ds.notes.calidad,"ingredientes dentro de la guía"],["Glucosa",ds.notes.glucosa,"carga glucémica"],["Estructura",ds.notes.estructura,"ingestas, horarios, alcohol"]].map(([l,v,t])=>`<div class="note" title="${t}"><b class="${cls(v).replace("s-","v-")}">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}
+    ${ds.notes ? `<div class="notes">${[["Comidas",ds.notes.comida,"promedio de lo que comiste"],["Calidad",ds.notes.calidad,"ingredientes dentro de la guía"],["Glucosa",ds.notes.glucosa,"carga glucémica"],["Estructura",ds.notes.estructura,"ingestas, horarios, alcohol"]].map(([l,v,t])=>`<div class="note" title="${t}"><b class="${cls(v).replace("s-","v-")}">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}</details>
     ${ds.mods.length ? `<div class="mods">${ds.base!=null?`<span class="muted">Comidas ${r0(ds.base)} menos los descuentos del día:</span>`:""}${ds.mods.map(x=> x.pts ? `<span class="neg num">${r1(x.pts)} · ${esc(x.label)}</span>` : `<span class="muted">${esc(x.label)}</span>`).join("")}</div>`
       : list.length ? "" : `<div class="mods muted">Sin registros. Un día vacío queda sin score: no se asume ayuno.</div>`}
     ${(()=>{ const ss=slotState(st.day); const open=SLOTS.filter(x=>ss[x.k]==="open"); const closed = dayMeta[st.day]?.closed; const fast = ss.desayuno==="fast";
       const cta = closed ? `<div class="closed-row"><span class="tag ok">Día cerrado</span><button class="linkbtn" data-action="openClose">Revisar</button></div>` : canClose(st.day) ? `<button class="btn primary closebtn" data-action="openClose">Cerrar el día · 30 segundos</button>` : "";
-      return `<div class="mods ${open.length?"muted":""}">${open.length ? `Faltan registrar: ${open.map(x=>x.l.toLowerCase()).join(", ")}.` : closed ? "" : `<span class="tag ok" style="align-self:flex-start">Día completo</span>`}${fast?`<span class="muted">Desayuno: ayuno detectado (primera comida después de las 12).</span>`:""}${cta}</div>`; })()}
+      return `<div class="mods ${open.length?"muted":""}">${open.length || closed ? "" : `<span class="tag ok" style="align-self:flex-start">Día completo</span>`}${fast?`<span class="muted">Desayuno: ayuno detectado (primera comida después de las 12).</span>`:""}${cta}</div>`; })()}
     ${!(cfg.day.starchDinnerPenalty > 0) ? "" : (()=>{ const act=activityFor(st.day); const ws=act.workouts;
       const sub = act.source==="whoop" ? `Detectado en Whoop: ${ws.map(w=>`${esc(w.name)} ${w.start}${w.dur?` · ${r0(w.dur)} min`:""}${w.strain?` · strain ${r1(w.strain)}`:""}`).join("; ")}`
         : act.source==="manual" ? (ws.length ? `Marcado a mano. Whoop registró: ${ws.map(w=>esc(w.name)+" "+w.start).join("; ")}. <button class="linkbtn" data-action="autoAct">Usar Whoop</button>` : "Marcado a mano.")
@@ -3598,13 +3615,16 @@ function renderDay(){
       <p class="actnote">Con actividad física, los feculentos en la cena no restan.</p>`; })()}
     ${WEARABLES && nt ? `<div class="whoopline"><span class="muted">Whoop, noche siguiente</span><span class="num">Rec ${r0(nt.rec)}%</span><span class="num">HRV ${r0(nt.hrv)} ms</span><span class="num">FC ${r0(nt.rhr)}</span>${isNum(nt.sleep)?`<span class="num">${r1(nt.sleep/60)} h</span>`:""}</div>` : ""}
   </div>`;
+  // only the next meal to log shows an idea
+  const ssNow = slotState(st.day), act = activeSlots(st.day).map(x=>x.k), gs = guessSlot(st.day);
+  const nextSlot = act.includes(gs) && ssNow[gs]==="open" ? gs : act.find(k=>ssNow[k]==="open");
   const slots = activeSlots(st.day).map(s=>{
     const all = list.filter(m=>mealType(m)===s.k);
     const ms = all.filter(m=>!m.skipped), sk = all.find(m=>m.skipped);
     const body = ms.length ? ms.map(mealCard).join("")
       : sk ? `<div class="skipped"><span>Salteada</span><button class="linkbtn" data-action="unskip" data-id="${sk.id}">Deshacer</button></div>`
       : (s.k==="desayuno" && slotState(st.day).desayuno==="fast") ? `<div class="skipped"><span>Ayuno</span><button class="linkbtn" data-action="add" data-type="desayuno">Registrar desayuno</button></div>`
-      : `<div class="addwrap"><button class="add" data-action="add" data-type="${s.k}"><b>Registrar ${s.l.toLowerCase()}</b><span>Idea: ${esc(s.hint)}</span></button><button class="skipbtn" data-action="skip" data-type="${s.k}" aria-label="Saltear ${s.l.toLowerCase()}">Salteé</button></div>`;
+      : `<div class="addwrap"><button class="add" data-action="add" data-type="${s.k}"><b>Registrar ${s.l.toLowerCase()}</b>${s.k===nextSlot?`<span>Idea: ${esc(s.hint)}</span>`:""}</button><button class="skipbtn" data-action="skip" data-type="${s.k}" aria-label="Saltear ${s.l.toLowerCase()}">Salteé</button></div>`;
     return `<section class="slot"><div class="slot-h"><h3>${s.l}</h3>${ms.length?`<button class="linkbtn" data-action="add" data-type="${s.k}">+ Agregar</button>`:""}</div>${body}</section>`;
   }).join("");
   $("#tab-hoy").innerHTML = hero + (st.closing ? "" : habitsBlock(st.day)) + slots + checkinBlock(st.day);
@@ -3809,6 +3829,10 @@ document.addEventListener("click", async e=>{
     case "noDel": st.confirmDel = null; st.menu = null; renderAll(); break;
     case "del": st.confirmDel = null; st.menu = null; try{ await removeMeal(id); }catch{} break;
     case "readWeek": await readWeek(); break;
+    case "tourStart": startTour(); break;
+    case "tourNext": if (st.tour){ st.tour.i = Math.min(TOUR.length-1, st.tour.i+1); renderTour(); } break;
+    case "tourPrev": if (st.tour){ st.tour.i = Math.max(0, st.tour.i-1); renderTour(); } break;
+    case "tourEnd": await endTour(); break;
     case "saveCfg": { const {c,errs}=readCfgInputs(); if (errs.length){ $("#cfgStatus").textContent = "No se guardó: "+errs.join("; ")+"."; break; }
       readGuideInputs(); cfg = c; st.cfgBase = null; context = ($("#ctxText")?.value || "").slice(0,2000); if ($("#avoidText")) dietAvoid = $("#avoidText").value.slice(0,400); if ($("#suppText")) supps = $("#suppText").value.slice(0,400);
       let ok = true; try{ await persistProfile(); }catch{ ok = false; }
@@ -3850,6 +3874,13 @@ function closeGate(){ st.gate = null; renderGate(); }
 function gateLocked(){ return st.gate && (st.gate.mode==="consent" || (st.gate.mode==="intake" && !st.gate.force)); }
 function renderGate(){
   const root = $("#gateRoot"); if (!root) return;
+  const prevSheet = root.querySelector(".sheet"), top = prevSheet ? prevSheet.scrollTop : 0, prevMode = root.dataset.mode || "";
+  renderGateInner(root);
+  const mode = st.gate?.mode || ""; root.dataset.mode = mode;
+  const sheet = root.querySelector(".sheet");
+  if (sheet && mode && mode===prevMode){ sheet.style.animation = "none"; sheet.scrollTop = top; }
+}
+function renderGateInner(root){
   const g = st.gate;
   if (!g){ root.innerHTML = ""; if (!st.sheet) document.body.style.overflow = ""; return; }
   document.body.style.overflow = "hidden";
@@ -3892,7 +3923,7 @@ function renderGate(){
       <label class="f">Otra cosa (opcional)<input type="text" id="gExtra" maxlength="200" value="${esc(x.extra)}" placeholder="Ej: picante, cebolla cruda"></label></div>
     <div class="stack"><div class="gq">5. Tu rutina</div>
       <div class="grid-fields">
-        <label class="f">Peso (kg, opcional)<input type="number" inputmode="decimal" id="gWeight" min="35" max="250" value="${esc(x.weight)}"></label>
+        <label class="f">Peso (kg, opcional)<input type="text" inputmode="decimal" id="gWeight" autocomplete="off" placeholder="Ej: 72,5" value="${esc(x.weight)}"></label>
         <label class="f">Comidas por día<select id="gMeals">${[2,3,4,5,6].map(n=>`<option ${String(n)===String(x.meals)?"selected":""}>${n}</option>`).join("")}</select></label>
         <label class="f">Pescado por semana<input type="number" inputmode="numeric" id="gFish" min="0" max="14" value="${esc(x.fish)}"></label>
         <label class="f">Hora de dormir<input type="time" id="gBed" value="${esc(x.bed)}"></label>
@@ -3959,6 +3990,7 @@ async function saveIntake(){
   closeGate(); renderAll();
   if (st.tab==="scoring") renderScoring();
   if (!saved){ showToast("No se pudo guardar el perfil. Si sos invitado, pedí permiso de edición."); return; }
+  if (!st.gate) maybeTour();
   showToast(hadMeals ? "Perfil guardado. Para puntuar el historial con este criterio: Ajustes › Recalcular historial." : "Perfil guardado.");
 }
 async function sendFeedback(){
@@ -4024,7 +4056,7 @@ document.addEventListener("click", ev => {
   const g = st.gate;
   switch(a){
     case "gateClose": if (!gateLocked()) closeGate(); break;
-    case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; closeGate(); persistProfile().catch(()=>showToast("No se pudo guardar. Si sos invitado, pedí permiso de edición.")); break;
+    case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; closeGate(); maybeTour(); persistProfile().catch(()=>showToast("No se pudo guardar. Si sos invitado, pedí permiso de edición.")); break;
     case "gPick": { readIntakeInputs(); const f=b.dataset.f, v=b.dataset.v;
       if (f==="goal"){ const i=g.x.goals.indexOf(v); if (i>=0) g.x.goals.splice(i,1); else g.x.goals.push(v); }
       else { g.x[f] = v; if (f==="style" && (v==="veg" || (v==="custom" && g.x.customStyle?.noFish))) g.x.fish = "0"; }
@@ -4058,6 +4090,32 @@ function applyNav(){
   w.style.display = show ? "" : "none";
   if (!show && st.tab==="whoop") setTab("hoy");
 }
+/* ---------- Tutorial (first time, or Ajustes › Ver el tutorial) ---------- */
+const TOUR = [
+  {sel:"#fab", t:"Registrá lo que comés", d:"Tocá + y escribí la comida, elegila de tu lista o sacale una foto. Después ajustás las porciones y la guardás."},
+  {sel:"#tab-hoy .slot", t:"Tu día, por comidas", d:"Cada comida va en su franja. Si salteaste una, tocá Salteé. Tocá una comida guardada para ver el detalle, editarla o borrarla."},
+  {sel:"#tab-hoy .scard", t:"El puntaje del día", d:"Es el promedio de tus comidas, menos lo que resta del día (por ejemplo, alcohol o cenar tarde). La regla muestra si estás en rojo, ámbar o verde."},
+  {sel:".nav", t:"El resto de la app", d:"Semana: cómo te fue y una lectura de Claude. Historial: todo lo que cargaste. Cocina: recetas, despensa e ideas. Ajustes: tu perfil y tu guía."}
+];
+function maybeTour(){ if (!tourDone && !st.gate && !st.tour) setTimeout(()=>{ if (!st.gate && !st.sheet) startTour(); }, 400); }
+function startTour(){ if (st.tab!=="hoy") setTab("hoy"); st.tour = {i:0}; renderTour(); }
+function renderTour(){
+  document.querySelectorAll(".tour-hi").forEach(el=>el.classList.remove("tour-hi"));
+  const root = $("#tourRoot"); if (!root) return;
+  if (!st.tour){ root.innerHTML = ""; return; }
+  const i = st.tour.i, s = TOUR[i], el = document.querySelector(s.sel);
+  if (el){ el.classList.add("tour-hi"); el.scrollIntoView({block:"center"}); }
+  const r = el ? el.getBoundingClientRect() : null, atTop = !!r && r.top + r.height/2 > innerHeight/2;
+  root.innerHTML = `<div class="tour-block"></div><div class="tour-card ${atTop?"at-top":""}" role="dialog" aria-modal="true" aria-label="Tutorial">
+    <span class="small muted">${i+1} de ${TOUR.length}</span><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-action="tourEnd">${i===TOUR.length-1?"Cerrar":"Saltar"}</button>
+    <div class="row" style="gap:8px">${i>0?`<button class="btn" data-action="tourPrev">Anterior</button>`:""}<button class="btn primary" data-action="${i===TOUR.length-1?"tourEnd":"tourNext"}">${i===TOUR.length-1?"Listo":"Siguiente"}${i===TOUR.length-1?"":ICO.arrow}</button></div></div></div>`;
+}
+async function endTour(){
+  st.tour = null; renderTour();
+  if (!tourDone){ tourDone = true; try{ await persistProfile(); }catch{} }
+}
+
 /* ---------- Platform ---------- */
 // The page only uses three capabilities: "db" (documents), "sample" (Claude) and "user" (identity).
 // On claude.ai they come from the artifact runtime. Another host (local dev, a standalone build) can set
@@ -4086,14 +4144,14 @@ setTab("hoy");
       storeOk = true;
       profileRef.onSnapshot(s=>{
         const first = !profileLoaded; profileLoaded = true;
-        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps; mods = d.mods && typeof d.mods==="object" ? clone(d.mods) : null;
+        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps; tourDone = !!d.tourDone; mods = d.mods && typeof d.mods==="object" ? clone(d.mods) : null;
           if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false;
             if (!Array.isArray(guide.excl) && Array.isArray(intake?.excl)) guide.excl = intake.excl.slice(); }
           else onboardNeeded = true;
           cfg = mergeCfg(d.cfg, baseCfg(), {fromSetup: !!intake});
           renderAll(); if (st.tab==="scoring") renderScoring(); }
         else onboardNeeded = true;
-        if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!(consent && consent.v>=CONSENT_V)) openConsent(); }
+        if (first && !st.gate){ if (onboardNeeded) openIntake(false); else if (!(consent && consent.v>=CONSENT_V)) openConsent(); else maybeTour(); }
         applyNav();
       }, ()=>{ banner("No se pudo leer tu perfil. Recargá la página; hasta entonces no se guardan cambios de configuración."); });
       foodsCol = profileRef.collection("foods");

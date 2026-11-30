@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.37 — 2026-11-30
+
+Primer feedback de testers:
+
+- Perfil inicial: elegir una opción ya no lleva la pantalla arriba de todo.
+- Peso con decimales, con coma o punto (72,5).
+- Tutorial de cuatro pasos la primera vez (cómo registrar, el día por comidas, el puntaje y las pestañas). Se puede volver a ver desde Ajustes › Ver el tutorial.
+- Pantalla del día más liviana: arriba solo el puntaje, la regla, proteína y fibra; ingestas, plantas y el desglose quedan en "Detalle del día". Sale el "Faltan registrar…" (ya se ve en las franjas) y la idea de comida aparece solo en la próxima comida a registrar.
+
 ## 0.36 — 2026-11-30
 
 - Perfil inicial: se pueden elegir varios objetivos. Se usa el factor de proteína más alto, y "Cuidar la glucosa" o "Bajar grasa" suman sus reglas.
