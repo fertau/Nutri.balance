@@ -533,6 +533,19 @@ ok2(r.c.day.windowPenalty===0 && r.c.day.starchDinnerPenalty===0 && r.c.targets.
 intake={mods:{habitos:true}}; ok2(modOn('habitos') && !modOn('sintomas'), 'modules follow the profile');
 intake=null; profileLoaded=true; onboardNeeded=false; ok2(modOn('sintomas') && modOn('habitos'), 'profiles from before the setup keep every module');
 ok2(WEARABLES===false, 'Whoop is off');
+// several goals and options proposed by Claude
+r=guideFromIntake({style:'real',weight:'70',goals:['mejor','musculo','glucosa']});
+ok2(r.c.targets.protein===140 && r.c.weights.gl===35, 'several goals: highest protein factor and glucose weight');
+ok2(guideFromIntake({style:'real',weight:'70',goal:'grasa'}).c.day.discPenalty===5, 'older single-goal profiles still work');
+const pg=cleanProposal('goal',{feedback:'Ok.',option:{label:'Rendir en el gimnasio',desc:'Más proteína',protein:'alta',glucose:false,portions:true}});
+r=guideFromIntake({style:'real',weight:'70',goals:['custom'],customGoal:pg.option});
+ok2(r.c.targets.protein===125 && r.c.day.discPenalty===5 && /rendir en el gimnasio/.test(r.g.text), 'custom goal reaches the config and the guide text');
+const ps=cleanProposal('style',{feedback:'Armé una guía vegana.',option:{name:'Dieta vegana',desc:'Sin productos animales',ok:'legumbres, tofu, verduras',limit:'harinas refinadas',avoid:'carnes, lácteos, huevo, miel',text:'vegana',excl:['lacteos','huevo','bogus'],no_meat:true,no_fish:true}});
+ok2(ps.option.excl.join()==='lacteos,huevo' && ps.option.noMeat, 'proposal is sanitized');
+r=guideFromIntake({style:'custom',customStyle:ps.option,weight:'70',fish:'3'});
+ok2(r.g.key==='custom' && r.g.name==='Dieta vegana' && r.c.targets.fishWeek===0 && /lácteos/.test(r.avoidList), 'custom style: guide, no fish target, exclusions');
+guide=r.g; ok2(!foodAllowed('Pollo grillado') && !foodAllowed('yogur natural') && foodAllowed('lentejas'), 'custom vegan style filters suggestions');
+ok2(cleanProposal('style',{feedback:'Mejor hablarlo con un profesional.',option:null}).option===null, 'risky request gets no option');
 guide=guideFromIntake({style:'medit',excl:['lacteos','alcohol']}).g;
 ok2(hintFor('Proteína + fruta: huevos, yogur natural, queso, frutos secos')==='Proteína + fruta: huevos, frutos secos', 'hints drop excluded foods');
 ok2(!foodAllowed('vino tinto') && foodAllowed('agua'), 'alcohol exclusion filters drinks');

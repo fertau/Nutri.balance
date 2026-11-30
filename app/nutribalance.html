@@ -192,6 +192,9 @@ details.acct[open]{padding-bottom:10px}
 .opt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 12px;color:var(--ink)}
 .opt b{font-size:14px}
 .opt span{font-size:12.5px;color:var(--muted);line-height:1.35}
+.opt.prop{border-style:dashed}
+.opt.prop b::after{content:" · propuesta";font-weight:400;color:var(--muted);font-size:12px}
+.other{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .opt[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
 .gate .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .gate-note{background:var(--sunk);border:0}
@@ -948,7 +951,7 @@ const EXCL_RE = {
 const VEG_RE = /(carne|pollo|pescado|at[uú]n|salm[oó]n|trucha|sardina|merluza|cerdo|jam[oó]n|bife|milanesa de carne|h[ií]gado|marisco|langostin)/i;
 function foodAllowed(name){
   const n = String(name||"");
-  if (guide.key==="veg" && VEG_RE.test(n)) return false;
+  if ((guide.key==="veg" || guide.noMeat) && VEG_RE.test(n)) return false;
   return !(guide.excl||[]).some(k=>EXCL_RE[k] && EXCL_RE[k].test(n));
 }
 // "Proteína + fruta: huevos, yogur natural" → drops the foods the profile excludes
@@ -1008,7 +1011,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.35";
+const APP_VERSION = "0.36";
 const CONSENT_V = 1;
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -1101,23 +1104,54 @@ function deepMerge(base, over){
 }
 const defaultCfg = () => deepMerge(DEFAULT_CFG, guide.cfg || {});
 const baseCfg = () => intake ? guideFromIntake(intake).c : defaultCfg();
+// a proposal from Claude for an option typed in "Otro", kept to known fields and sizes
+const PROT_PK = {normal:1.4, alta:1.8};
+function cleanProposal(kind, j){
+  const t = (v, n) => String(v ?? "").replace(/\s+/g," ").trim().slice(0, n);
+  const o = j?.option;
+  const feedback = t(j?.feedback, 300);
+  if (!o || typeof o!=="object") return {feedback: feedback || "No encontré una opción para proponer. Elegí la más cercana de la lista.", option:null};
+  if (kind==="goal"){
+    const l = t(o.label, 30); if (!l) return {feedback, option:null};
+    return {feedback, option:{l, d:t(o.desc, 90), pk:PROT_PK[o.protein] || 1.4, gl:o.glucose===true, disc:o.portions===true}};
+  }
+  const name = t(o.name, 28), ok = t(o.ok, 600), avoid = t(o.avoid, 400);
+  if (!name || !ok) return {feedback, option:null};
+  const keys = new Set(EXCL.map(e=>e[0]));
+  return {feedback, option:{name, desc:t(o.desc, 110), ok, limit:t(o.limit, 400), avoid, text:t(o.text, 300) || name.toLowerCase(), pautas:t(o.pautas, 300),
+    excl:(Array.isArray(o.excl) ? o.excl : []).map(String).filter(k=>keys.has(k)), noMeat:o.no_meat===true, noFish:o.no_fish===true}};
+}
+// the goals the profile chose; older profiles stored a single "goal"
+const intakeGoals = x => (Array.isArray(x?.goals) ? x.goals : x?.goal ? [x.goal] : [])
+  .map(k => k==="custom" ? (x.customGoal ? {k:"custom", ...x.customGoal} : null) : GOALS.find(o=>o.k===k)).filter(Boolean);
+// a style proposed by Claude from the user's own words, built on the neutral "real" preset
+function customGuide(cs){
+  const g = clone(GUIDES.real);
+  Object.assign(g, {key:"custom", name:cs.name, desc:cs.desc, ok:cs.ok, limit:cs.limit, avoid:cs.avoid, text:cs.text, pautas:cs.pautas || g.pautas,
+    noMeat:!!cs.noMeat, noFish:!!cs.noFish, custom:true});
+  return g;
+}
 function guideFromIntake(x){
   x = {cond:[], rules:{}, ...x};
-  const base = GUIDES[x.style] || GUIDES.real;
+  const custom = x.style==="custom" && x.customStyle;
+  const base = custom ? customGuide(x.customStyle) : (GUIDES[x.style] || GUIDES.real);
   const g = clone(base); g.key = base.key; delete g.hidden;
   let c = deepMerge(DEFAULT_CFG, base.cfg || {});
-  const goal = GOALS.find(o=>o.k===x.goal) || GOALS[0];
+  const goals = intakeGoals(x), has = k => goals.some(o=>o.k===k);
+  const pk = goals.length ? Math.max(...goals.map(o=>+o.pk || 1.4)) : GOALS[0].pk;
   const kg = +x.weight;
-  if (kg>=35 && kg<=250) c.targets.protein = Math.round(kg*goal.pk/5)*5;
+  if (kg>=35 && kg<=250) c.targets.protein = Math.round(kg*pk/5)*5;
   else c.targets.protein = 110;
-  if (x.goal==="glucosa") c.weights = {...c.weights, gl:Math.max(c.weights.gl, 35)};
-  if (x.goal==="grasa") c.day.discPenalty = Math.max(c.day.discPenalty, 5);
+  if (has("glucosa") || goals.some(o=>o.gl)) c.weights = {...c.weights, gl:Math.max(c.weights.gl, 35)};
+  if (has("grasa") || goals.some(o=>o.disc)) c.day.discPenalty = Math.max(c.day.discPenalty, 5);
+  if (goals.some(o=>o.k==="custom")) g.text += `; objetivo propio: ${x.customGoal.l.toLowerCase()}`;
+  if (custom){ x = {...x, excl:[...new Set([...(x.excl||[]), ...(x.customStyle.excl||[])])]}; if (x.customStyle.noFish) x.fish = "0"; }
   const ex = x.excl || [];
   g.excl = ex.slice();
   if (ex.includes("gluten")) c.meal.gluten = Math.max(c.meal.gluten, 0.15);
   if (ex.includes("aceites de semillas")){ c.meal.seedOil = Math.max(c.meal.seedOil, 0.25); c.meal.seedOilFried = Math.max(c.meal.seedOilFried, 0.4); g.seedOilAvoid = true; }
   if (x.fish!=null && x.fish!=="" && isNum(+x.fish)) c.targets.fishWeek = Math.max(0, Math.min(14, +x.fish));
-  if (base.key==="veg") c.targets.fishWeek = 0;
+  if (base.key==="veg" || (custom && x.customStyle.noFish)) c.targets.fishWeek = 0;
   if (isNum(+x.meals) && x.meals!=="") c.day.maxMeals = Math.max(2, Math.min(6, +x.meals));
   if (/^\d{2}:\d{2}$/.test(x.bed||"")) c.day.bedtime = x.bed;
   // conditions to take care of
@@ -3251,7 +3285,7 @@ function renderScoring(){
   const w = (k,l,why) => `<tr><td>${l}<div class="why">${why}</div></td><td><input type="number" min="0" step="0.25" data-cfg="weights.${k}" value="${c.weights[k]}"></td><td class="num muted">${r0(c.weights[k]/tw*100)}%</td></tr>`;
   const p = (path,l,why,step=1) => { const v = path.split(".").reduce((o,k)=>o[k],c); return `<tr><td>${l}<div class="why">${why}</div></td><td colspan="2"><input type="${/bedtime|dinnerFrom/.test(path)?"time":"number"}" step="${step}" data-cfg="${path}" value="${v}"></td></tr>`; };
   const W = weightsPct(c), pc = v => String(Math.round(v*10)/10).replace(".",",")+"%";
-  const goal = GOALS.find(o=>o.k===intake?.goal), conds = (intake?.cond||[]).map(k=>(CONDS.find(o=>o[0]===k)||[k,k])[1]);
+  const goal = {l: intakeGoals(intake).map(o=>o.l).join(", ")}, conds = (intake?.cond||[]).map(k=>(CONDS.find(o=>o[0]===k)||[k,k])[1]);
   const excl = (intake?.excl||[]).map(k=>(EXCL.find(e=>e[0]===k)||[k,k])[1]);
   const profile = `<div class="panel stack"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tu perfil</h2><button class="btn" data-action="intakeRedo">Rehacer perfil</button></div>
     <p class="small" style="margin:0">${[goal?.l, guide.name, conds.length ? "cuida: "+conds.join(", ").toLowerCase() : "", excl.length ? "sin: "+excl.join(", ").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ") || "Sin perfil inicial."}</p>
@@ -3804,7 +3838,10 @@ Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más
 function newIntake(){
   const prev = intake ? clone(intake) : null;
   const x = prev || {goal:"", style:"", excl:[], extra:"", weight:"", meals:"3", fish:"2", bed:"23:30", ctx:context||""};
-  return {cond:[], rules:{window:""}, mods:{}, ...x};
+  const out = {cond:[], rules:{window:""}, mods:{}, otherGoal:"", otherStyle:"", ...x};
+  if (!Array.isArray(out.goals)) out.goals = out.goal ? [out.goal] : [];
+  delete out.goal;
+  return out;
 }
 function openIntake(force){ st.gate = {mode:"intake", x:newIntake(), consent: !!(consent && consent.v>=CONSENT_V), force:!!force, status:""}; renderGate(); }
 function openConsent(){ st.gate = {mode:"consent"}; renderGate(); }
@@ -3833,15 +3870,20 @@ function renderGate(){
   }
   const x = g.x;
   const styles = Object.entries(GUIDES).filter(([k,v])=>!v.hidden);
-  const ready = g.consent && x.goal && x.style;
+  const ready = g.consent && x.goals.length && x.style && (x.style!=="custom" || x.customStyle);
+  const other = (kind, id, val, ph) => { const f = (g.fb||{})[kind];
+    return `<div class="other"><label class="f" for="${id}">Otro (opcional)</label><div class="irow"><input type="text" id="${id}" maxlength="160" value="${esc(val||"")}" placeholder="${ph}"><button class="btn" data-action="gPropose" data-kind="${kind}" ${g.busy?"disabled":""}>${g.busy===kind?"Pensando…":"Proponer"}</button></div>${f?`<p class="small ${f.ok?"":"muted"}" role="status" style="margin:6px 0 0">${esc(f.msg)}</p>`:""}</div>`; };
   root.innerHTML = shell("Tu perfil", `<div class="row" style="justify-content:space-between"><h3>${g.force?"Rehacer perfil":"Armá tu perfil"}</h3>${g.force?`<button class="linkbtn" data-action="gateClose">Cancelar</button>`:""}</div>
     <p class="small muted" style="margin:0">Dos minutos. Define con qué criterio se puntúan tus comidas. Todo se puede cambiar después en Ajustes.</p>
     ${g.force && g.consent ? "" : `<div class="panel gate-note">${DISCLAIMER.split("\n").map(p=>`<p class="small" style="margin:0 0 6px">${esc(p)}</p>`).join("")}
       <label class="ck"><input type="checkbox" id="gConsent" ${g.consent?"checked":""}> Entendido</label></div>`}
     <div class="stack"><div class="gq">1. Qué buscás</div>
-      <div class="opts">${GOALS.map(o=>`<button class="opt" data-action="gPick" data-f="goal" data-v="${o.k}" aria-pressed="${x.goal===o.k}"><b>${o.l}</b><span>${o.d}</span></button>`).join("")}</div></div>
+      <p class="small muted" style="margin:0">Podés elegir más de uno.</p>
+      <div class="opts">${GOALS.map(o=>`<button class="opt" data-action="gPick" data-f="goal" data-v="${o.k}" aria-pressed="${x.goals.includes(o.k)}"><b>${o.l}</b><span>${o.d}</span></button>`).join("")}${x.customGoal?`<button class="opt prop" data-action="gPick" data-f="goal" data-v="custom" aria-pressed="${x.goals.includes("custom")}"><b>${esc(x.customGoal.l)}</b><span>${esc(x.customGoal.d||"Propuesto a partir de lo que escribiste.")}</span></button>`:""}</div>
+      ${other("goal", "gGoalOther", x.otherGoal, "Ej: rendir mejor en el gimnasio, bajar el colesterol")}</div>
     <div class="stack"><div class="gq">2. Cómo querés comer</div>
-      <div class="opts">${styles.map(([k,v])=>`<button class="opt" data-action="gPick" data-f="style" data-v="${k}" aria-pressed="${x.style===k}"><b>${esc(v.name)}</b><span>${esc(v.desc)}</span></button>`).join("")}</div></div>
+      <div class="opts">${styles.map(([k,v])=>`<button class="opt" data-action="gPick" data-f="style" data-v="${k}" aria-pressed="${x.style===k}"><b>${esc(v.name)}</b><span>${esc(v.desc)}</span></button>`).join("")}${x.customStyle?`<button class="opt prop" data-action="gPick" data-f="style" data-v="custom" aria-pressed="${x.style==="custom"}"><b>${esc(x.customStyle.name)}</b><span>${esc(x.customStyle.desc||"Propuesta a partir de lo que escribiste.")}</span></button>`:""}</div>
+      ${other("style", "gStyleOther", x.otherStyle, "Ej: vegano, sin harinas, keto, como mi abuela")}</div>
     <div class="stack"><div class="gq">3. Algo que tengas que cuidar (opcional)</div>
       <div class="opts">${CONDS.map(([k,l,d])=>`<button class="opt" data-action="gCond" data-v="${k}" aria-pressed="${x.cond.includes(k)}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>
       <p class="small muted" style="margin:0">Ajusta el puntaje, no reemplaza la indicación de tu médico o nutricionista.</p></div>
@@ -3864,7 +3906,36 @@ function renderGate(){
       <div class="opts">${MODS.map(([k,l,d])=>`<button class="opt" data-action="gMod" data-v="${k}" aria-pressed="${!!x.mods[k]}"><b>${l}</b><span>${d}</span></button>`).join("")}</div></div>
     <div class="stack"><div class="gq">8. Algo más (opcional)</div>
       <textarea id="gCtx" maxlength="2000" placeholder="Horarios, entrenamiento o lo que la lectura semanal deba tener en cuenta">${esc(x.ctx)}</textarea></div>
-    <div class="row gate-foot"><button class="btn primary" data-action="gSave" ${ready?"":"disabled"}>${g.force?"Guardar perfil":"Guardar y empezar"}</button><span class="small muted" role="status">${esc(g.status || (ready ? "" : !g.consent ? "Falta aceptar el aviso." : !x.goal ? "Falta elegir qué buscás." : "Falta elegir cómo querés comer."))}</span></div>`);
+    <div class="row gate-foot"><button class="btn primary" data-action="gSave" ${ready?"":"disabled"}>${g.force?"Guardar perfil":"Guardar y empezar"}</button><span class="small muted" role="status">${esc(g.status || (ready ? "" : !g.consent ? "Falta aceptar el aviso." : !x.goals.length ? "Falta elegir qué buscás." : "Falta elegir cómo querés comer."))}</span></div>`);
+}
+// "Otro": Claude reads what the user wrote and proposes a new option (a goal or an eating style)
+function proposePrompt(kind, text){
+  const common = `Sos nutricionista. Una persona arma su perfil en una app de registro de comidas (Argentina, voz rioplatense) y escribió, con sus palabras, ${kind==="goal" ? "un objetivo que no está en la lista" : "cómo quiere comer, que no está en la lista"}: """${text}""".
+Si lo que escribió es riesgoso (ayunos extremos, muy pocas calorías, eliminar grupos enteros sin indicación, señales de trastorno de la conducta alimentaria) o no tiene que ver con comer, no propongas una opción: devolvé "option": null y un feedback amable que sugiera hablarlo con un profesional o elegir de la lista.
+Respondé SOLO un objeto JSON.`;
+  if (kind==="goal") return `${common}
+{"feedback":"1 o 2 oraciones: qué entendiste y qué cambia en la app","option":{"label":"nombre corto del objetivo, máx 30 caracteres","desc":"una oración, máx 70 caracteres","protein":"normal | alta","glucose":false,"portions":false}}
+- protein "alta" si el objetivo pide más proteína (músculo, saciedad, bajar grasa). glucose true si conviene que pese más la carga glucémica. portions true si conviene controlar porciones fuera de la guía.`;
+  return `${common}
+{"feedback":"1 o 2 oraciones: qué entendiste y cómo se va a puntuar","option":{"name":"nombre del estilo, máx 28 caracteres (ej. Dieta vegana)","desc":"una oración, máx 90 caracteres","ok":"alimentos dentro de la guía, separados por coma","limit":"alimentos a limitar","avoid":"alimentos a evitar","text":"resumen de la guía en una línea, para clasificar comidas","pautas":"2 o 3 pautas cortas para la semana","excl":[],"no_meat":false,"no_fish":false}}
+- excl: de esta lista, los que el estilo excluye: ${EXCL.map(e=>e[0]).join(", ")}. no_meat true si no come carne; no_fish true si no come pescado.`;
+}
+async function proposeOption(kind){
+  const g = st.gate; if (!g || g.mode!=="intake") return;
+  readIntakeInputs();
+  const text = String(kind==="goal" ? g.x.otherGoal : g.x.otherStyle).trim();
+  g.fb = g.fb || {};
+  if (!text){ g.fb[kind] = {msg:"Escribí con tus palabras qué buscás."}; renderGate(); return; }
+  if (!sample){ g.fb[kind] = {msg:"Para proponer una opción hace falta Claude. Elegí la más cercana de la lista."}; renderGate(); return; }
+  g.busy = kind; g.fb[kind] = null; renderGate();
+  try{
+    const r = cleanProposal(kind, await sample.json(proposePrompt(kind, text), {modelTier:"quick"}));
+    if (st.gate!==g) return;
+    if (r.option && kind==="goal"){ g.x.customGoal = {...r.option, text}; if (!g.x.goals.includes("custom")) g.x.goals.push("custom"); }
+    if (r.option && kind==="style"){ g.x.customStyle = {...r.option, source:text}; g.x.style = "custom"; }
+    g.fb[kind] = {msg:r.feedback, ok:!!r.option};
+  }catch(e){ if (st.gate===g) g.fb[kind] = {msg:"No se pudo consultar a Claude. Probá de nuevo o elegí de la lista."}; }
+  finally{ if (st.gate===g){ g.busy = null; renderGate(); } }
 }
 function readIntakeInputs(){
   const g = st.gate; if (!g || g.mode!=="intake") return;
@@ -3873,6 +3944,7 @@ function readIntakeInputs(){
   x.extra = (v("#gExtra") ?? x.extra) || ""; x.weight = v("#gWeight") ?? x.weight; x.meals = v("#gMeals") ?? x.meals;
   x.fish = v("#gFish") ?? x.fish; x.bed = v("#gBed") ?? x.bed; x.household = v("#gHouse") ?? x.household; x.ctx = (v("#gCtx") ?? x.ctx) || "";
   x.rules = {...(x.rules||{}), window: v("#gWindow") ?? x.rules?.window ?? ""};
+  x.otherGoal = (v("#gGoalOther") ?? x.otherGoal) || ""; x.otherStyle = (v("#gStyleOther") ?? x.otherStyle) || "";
 }
 async function saveIntake(){
   readIntakeInputs();
@@ -3953,7 +4025,11 @@ document.addEventListener("click", ev => {
   switch(a){
     case "gateClose": if (!gateLocked()) closeGate(); break;
     case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; closeGate(); persistProfile().catch(()=>showToast("No se pudo guardar. Si sos invitado, pedí permiso de edición.")); break;
-    case "gPick": readIntakeInputs(); g.x[b.dataset.f] = b.dataset.v; if (b.dataset.f==="style" && b.dataset.v==="veg") g.x.fish = "0"; renderGate(); break;
+    case "gPick": { readIntakeInputs(); const f=b.dataset.f, v=b.dataset.v;
+      if (f==="goal"){ const i=g.x.goals.indexOf(v); if (i>=0) g.x.goals.splice(i,1); else g.x.goals.push(v); }
+      else { g.x[f] = v; if (f==="style" && (v==="veg" || (v==="custom" && g.x.customStyle?.noFish))) g.x.fish = "0"; }
+      renderGate(); break; }
+    case "gPropose": proposeOption(b.dataset.kind); break;
     case "gExcl": { readIntakeInputs(); const k=b.dataset.v, e=g.x.excl; const i=e.indexOf(k); if (i>=0) e.splice(i,1); else e.push(k); renderGate(); break; }
     case "gCond": { readIntakeInputs(); const k=b.dataset.v, e=g.x.cond; const i=e.indexOf(k); if (i>=0) e.splice(i,1); else { e.push(k); if (k==="digestivo") g.x.mods.sintomas = true; } renderGate(); break; }
     case "gRule": { readIntakeInputs(); const k=b.dataset.v; g.x.rules[k] = !g.x.rules[k]; renderGate(); break; }

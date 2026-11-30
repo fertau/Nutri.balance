@@ -39,6 +39,8 @@ Nadie más que el dueño escribe fuera de su propio espacio. Cada tester escribe
 
 `GUIDES` define los estilos públicos. Cada uno trae las tres listas, un resumen para Claude, pautas para la lectura semanal, textos de sugerencias y ajustes de configuración. `guideFromIntake()` combina el estilo con el perfil inicial: objetivo, condiciones a cuidar, exclusiones, rutina y reglas opcionales. Todo lo específico de una persona sale de su perfil, no del código.
 
+El perfil admite varios objetivos (`intake.goals`) y opciones propias: si la persona escribe algo en "Otro", Claude propone un objetivo (`intake.customGoal`) o un estilo (`intake.customStyle`, que se arma sobre la guía "Comida real" con sus propias listas y exclusiones). `cleanProposal()` limita la respuesta a campos y tamaños conocidos.
+
 `DEFAULT_CFG` es neutro: sin ventana de ingesta, sin regla de feculentos en la cena y sin ayuno automático. Esas reglas se activan desde el perfil inicial.
 
 Versiones de configuración: `wv` (los pesos se usan desde v2) y `cv` (desde v3 los valores por defecto son neutros; las configuraciones creadas por el perfil inicial que todavía tienen un valor por defecto anterior, listado en `LEGACY_V2`, pasan al nuevo al cargar).

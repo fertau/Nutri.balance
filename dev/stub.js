@@ -33,7 +33,10 @@
     kcal:780, protein_g:42, carbs_g:56, fiber_g:4, sugar_g:3, fat_g:43, glycemic_load:32, whole_kcal_pct:40, fat_type:"semillas", fried:true, upf:false, plants:["papa"], tags:[], avoid_other:[], questions:[], coach:{swap:"Probá la milanesa al horno.", fact:"La papa enfriada forma almidón resistente."}, extras:{} };
   const sample = Object.assign(async (prompt, opts) => { await new Promise(r=>setTimeout(r,600)); const text="Lectura semanal de prueba: buena semana en general."; opts?.onText?.({text}); return {text}; }, {
     limits: async () => ({images:{maxCount:3}}),
-    json: async (prompt, opts) => { await new Promise(r=>setTimeout(r,600)); console.log('[stub sample.json]', prompt.slice(0,120)); return JSON.parse(JSON.stringify(est)); },
+    json: async (prompt, opts) => { await new Promise(r=>setTimeout(r,600)); console.log('[stub sample.json]', prompt.slice(0,120));
+      if (/"option"/.test(prompt) && /cómo quiere comer/.test(prompt)) return {feedback:"Entendí que no comés productos animales. Armé una guía vegana: legumbres, tofu y frutos secos como proteína; carnes, lácteos y huevo quedan a evitar.", option:{name:"Dieta vegana", desc:"Sin carnes, pescados, lácteos ni huevo. Proteína de legumbres y soja.", ok:"legumbres, tofu, tempeh, verduras, frutas, cereales integrales, frutos secos, semillas, aceite de oliva", limit:"harinas refinadas, sustitutos procesados, frituras", avoid:"carnes, pescados, lácteos, huevo, miel, ultraprocesados", text:"vegana: sin productos animales", pautas:"proteína en cada comida combinando legumbres y cereales; cuidar B12", excl:["lacteos","huevo","mariscos"], no_meat:true, no_fish:true}};
+      if (/"option"/.test(prompt)) return {feedback:"Entendí que querés rendir más en el gimnasio: subo el objetivo de proteína y controlo las porciones.", option:{label:"Rendir en el gimnasio", desc:"Más proteína y porciones controladas.", protein:"alta", glucose:false, portions:true}};
+      return JSON.parse(JSON.stringify(est)); },
   });
   const user = { id: async () => USER, isOwner: async () => OWNER, name: async () => USER };
   window.NB_PLATFORM = { use: async k => ({db, sample, user})[k] || null };

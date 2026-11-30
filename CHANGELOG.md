@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.36 — 2026-11-30
+
+- Perfil inicial: se pueden elegir varios objetivos. Se usa el factor de proteína más alto, y "Cuidar la glucosa" o "Bajar grasa" suman sus reglas.
+- Campo "Otro" en objetivos y en cómo querés comer. Claude lee lo que escribiste, explica qué entendió y propone una opción nueva que aparece seleccionada (por ejemplo, "vegano" crea "Dieta vegana" con sus listas, exclusiones y sin objetivo de pescado). Si lo que se pide es riesgoso, no propone y sugiere hablarlo con un profesional.
+- Los estilos propuestos filtran las sugerencias igual que los de la lista (una guía sin carne no sugiere carne).
+- Los perfiles con un solo objetivo siguen funcionando.
+
 ## 0.35 — 2026-11-30
 
 Nuevo diseño, según `DESIGN.md` ("La balanza"):
