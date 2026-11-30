@@ -170,7 +170,7 @@ dayMeta={};
 console.log(pass+" passed, "+fail+" failed (with habits)");
 // fast entry
 eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Body','/* ---------- Refining') + `
-var meals=[]; var cfg=DEFAULT_CFG; var supps=""; var saveDay=()=>{}; profileLoaded=true;   // legacy profile: every module on
+var meals=[]; var cfg=DEFAULT_CFG; var supps="Creatina, Omega-3, Magnesio"; var saveDay=()=>{}; profileLoaded=true;   // legacy profile: every module on
 const x=normExtras({reaction:{feel:"heavy",sx:["gases","nope"]},habits:{mate:2,cafe:"1",agua:0,sup:["creatina","Unobtainium"]}});
 ok(x.reaction.feel==="heavy" && x.reaction.sx.join()==="gases" && x.habits.mate===2 && x.habits.cafe===1 && x.habits.sup.join()==="Creatina",'extras normalized to vocab');
 ok(normExtras({reaction:{feel:null,sx:[]},habits:{mate:0,cafe:0,agua:0,sup:[]}}).reaction===null && normExtras({}).habits===null,'empty extras -> nothing');

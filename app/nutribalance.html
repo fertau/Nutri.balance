@@ -177,6 +177,7 @@ label.f input,label.f select{color:var(--ink);width:100%}
 .fb-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .fb-t{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:480px){.opt b{font-size:15px}.opt span{font-size:13.5px}.gate .gq{font-size:15px}}
+.adv>summary{cursor:pointer;list-style:none}.adv>summary::-webkit-details-marker{display:none}.adv>summary::after{content:" ▾";color:var(--muted)}.adv[open]>summary::after{content:" ▴"}
 .scrim{position:fixed;inset:0;background:rgba(10,20,15,.42);z-index:30}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-height:92%;overflow-y:auto;background:var(--surface);border-radius:20px 20px 0 0;padding:10px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));box-shadow:0 -8px 30px rgba(0,0,0,.18)}
 @media (min-width:760px){.sheet{left:50%;right:auto;width:700px;transform:translateX(-50%)}}
@@ -924,10 +925,17 @@ function clockSlot(t){
   return "cena";
 }
 function mealType(m){ return SLOT[m.type] ? m.type : clockSlot(m.time); }
+// the day shows as many slots as meals the user said they eat; a slot with something logged always shows
+const SLOT_SETS = {2:["almuerzo","cena"], 3:["desayuno","almuerzo","cena"]};
+function activeSlots(date){
+  const n = +(intake?.meals) || 4, base = SLOT_SETS[n] || SLOTS.map(s=>s.k);
+  const used = new Set(meals.filter(m=>m.date===date).map(mealType));
+  return SLOTS.filter(s=>base.includes(s.k) || used.has(s.k));
+}
 function logicalToday(){ const d=new Date(); if (d.getHours()<5) d.setDate(d.getDate()-1); return ymd(d); }
 function guessSlot(date){
   const taken = new Set(meals.filter(m=>m.date===date).map(mealType));
-  const order = SLOTS.map(s=>s.k);
+  const order = activeSlots(date).map(s=>s.k);
   if (date !== logicalToday()) return order.find(k=>!taken.has(k)) || "cena";
   const now = clockSlot(nowTime());
   if (!taken.has(now)) return now;
@@ -936,8 +944,8 @@ function guessSlot(date){
 function slotState(date){
   const ms = meals.filter(m=>m.date===date);
   const out = {};
-  for (const s of SLOTS){ const x = ms.filter(m=>mealType(m)===s.k); out[s.k] = x.some(m=>!m.skipped) ? "eaten" : x.some(m=>m.skipped) ? "skipped" : "open"; }
-  if (out.desayuno==="open" && (cfg.targets.autoFast??1)){
+  for (const s of activeSlots(date)){ const x = ms.filter(m=>mealType(m)===s.k); out[s.k] = x.some(m=>!m.skipped) ? "eaten" : x.some(m=>m.skipped) ? "skipped" : "open"; }
+  if (out.desayuno==="open" && (cfg.targets.autoFast??0)){
     const eaten = ms.filter(m=>!m.skipped).map(m=>toMin(m.time)).filter(v=>v!=null);
     if (eaten.length && Math.min(...eaten) >= 12*60) out.desayuno = "fast";
   }
@@ -1030,7 +1038,8 @@ const EXCL = [
 let guide = clone(GUIDES.real);              // reemplazada por la del perfil al cargar
 let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false;
 const gtx = k => (guide.tx && guide.tx[k]) ?? GENERIC_TX[k];
-const modOn = k => intake ? !!intake.mods?.[k] : profileLoaded && !onboardNeeded;   // legacy profiles without setup keep every module
+let mods = null;                                                    // optional modules: {sintomas, habitos}
+const modOn = k => mods ? !!mods[k] : intake ? !!intake.mods?.[k] : profileLoaded && !onboardNeeded;   // legacy profiles without setup keep every module
 const qRule = () => `"ok" (${guide.ok}), "limit" (${guide.limit}), "avoid" (${guide.avoid}${(dietAvoid||"").trim() ? ", "+dietAvoid.trim() : ""}). Si un componente está en "avoid", es "avoid" aunque también aparezca en otra lista.`;
 function deepMerge(base, over){
   const out = clone(base);
@@ -1117,7 +1126,7 @@ async function removeFood(id){
 function resolvePicks(picks){ return (picks||[]).map(x=>({food:foods.find(f=>f.id===x.id), units:x.units})).filter(x=>x.food && x.units>0); }
 async function persistProfile(){
   if (storeOk && !profileLoaded) throw {code:"profile_not_loaded"};   // never overwrite a profile we haven't read
-  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, updatedAt:Date.now()});
+  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, mods, updatedAt:Date.now()});
 }
 
 /* ---------- Estimation ---------- */
@@ -1419,8 +1428,8 @@ function alcoholPanelHTML(){
   </div>`;
 }
 /* ---------- Daily habits ---------- */
-const DEFAULT_SUPPS = "Creatina, Aminoácidos, Omega-3, Vitamina D3, Vitamina C, Magnesio";
-const suppList = () => (supps||DEFAULT_SUPPS).split(",").map(x=>x.trim()).filter(Boolean).slice(0,12);
+const suppList = () => { const own = (supps||"").split(",").map(x=>x.trim()).filter(Boolean);
+  return (own.length ? own : [...new Set(Object.values(dayMeta).flatMap(v=>v?.habits?.sup||[]))]).slice(0,12); };
 const HAB = [
   {k:"mate", l:"Mate", step:0.5, unit:v=>v===1?"termo":"termos"},
   {k:"cafe", l:"Café", step:1, unit:v=>v===1?"taza":"tazas"},
@@ -3085,16 +3094,16 @@ function renderWeek(){
   const rows = [
     ["Score medio del día", "score", 0, true],
     ["Días con registro", "daysLogged", 0, true],
-    ["Días completos (4 comidas registradas o salteadas)", "complete", 0, true],
+    [`Días completos (${(SLOT_SETS[+(intake?.meals)]||SLOTS).length} comidas registradas o salteadas)`, "complete", 0, true],
     ["Comidas salteadas", "skipped", 0, null],
     ["% kcal de alimentos naturales", "natural", 0, true],
     ["Comidas sin ítems a evitar (%)", "clean", 0, true],
     [`Plantas distintas (obj. ${cfg.targets.plantsWeek})`, "plants", 0, true],
-    ["Comidas con aceite de semillas", "seedOil", 0, false],
-    [`Comidas con pescado (obj. ≥${cfg.targets.fishWeek})`, "fish", 0, true],
+    ...(guide.seedOilAvoid || (guide.excl||[]).includes("aceites de semillas") ? [["Comidas con aceite de semillas", "seedOil", 0, false]] : []),
+    ...(cfg.targets.fishWeek > 0 ? [[`Comidas con pescado (obj. ≥${cfg.targets.fishWeek})`, "fish", 0, true]] : []),
     [`Días con más de ${cfg.day.maxMeals} ingestas`, "extraMealDays", 0, false],
-    ["Cenas con feculentos sin actividad física", "starchDinners", 0, false],
-    [`Días con cafeína > ${cfg.day.caffeineMax}`, "caffDays", 0, false],
+    ...(cfg.day.starchDinnerPenalty > 0 ? [["Cenas con feculentos sin actividad física", "starchDinners", 0, false]] : []),
+    ...(modOn("habitos") ? [[`Días con cafeína > ${cfg.day.caffeineMax}`, "caffDays", 0, false]] : []),
     ["Proteína / día (g)", "protein", 0, true],
     ["Fibra / día (g)", "fiber", 0, true],
     ["Alcohol (unidades)", "alcohol", 1, false],
@@ -3184,18 +3193,44 @@ function renderScoring(){
   const c = st.cfgBase || cfg, tw = Object.values(c.weights).reduce((a,b)=>a+b,0);
   const w = (k,l,why) => `<tr><td>${l}<div class="why">${why}</div></td><td><input type="number" min="0" step="0.25" data-cfg="weights.${k}" value="${c.weights[k]}"></td><td class="num muted">${r0(c.weights[k]/tw*100)}%</td></tr>`;
   const p = (path,l,why,step=1) => { const v = path.split(".").reduce((o,k)=>o[k],c); return `<tr><td>${l}<div class="why">${why}</div></td><td colspan="2"><input type="${/bedtime|dinnerFrom/.test(path)?"time":"number"}" step="${step}" data-cfg="${path}" value="${v}"></td></tr>`; };
-  $("#tab-scoring").innerHTML = `${guidePanel()}
+  const W = weightsPct(c), pc = v => String(Math.round(v*10)/10).replace(".",",")+"%";
+  const goal = GOALS.find(o=>o.k===intake?.goal), conds = (intake?.cond||[]).map(k=>(CONDS.find(o=>o[0]===k)||[k,k])[1]);
+  const excl = (intake?.excl||[]).map(k=>(EXCL.find(e=>e[0]===k)||[k,k])[1]);
+  const profile = `<div class="panel stack"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tu perfil</h2><button class="btn" data-action="intakeRedo">Rehacer perfil</button></div>
+    <p class="small" style="margin:0">${[goal?.l, guide.name, conds.length ? "cuida: "+conds.join(", ").toLowerCase() : "", excl.length ? "sin: "+excl.join(", ").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ") || "Sin perfil inicial."}</p>
+    <div class="gq" style="margin-top:4px">Qué registrás</div>
+    ${MODS.map(([k,l,d])=>`<label class="switch"><span>${l}<small>${d}</small></span><input type="checkbox" data-mod="${k}" ${modOn(k)?"checked":""}></label>`).join("")}
+    <div class="gq" style="margin-top:4px">Objetivos</div>
+    <div class="scroll"><table class="cfg-table">
+    ${p("targets.protein","Proteína diaria (g)","Se muestra como barra; no resta.")}
+    ${p("targets.fiber","Fibra diaria (g)","")}
+    ${p("targets.plantsWeek","Plantas distintas por semana","Variedad: verduras, frutas, legumbres, cereales integrales, semillas.")}
+    ${p("targets.fishWeek","Comidas con pescado por semana","0 = no se muestra.")}
+    </table></div>
+    <label class="f">Lista personal de exclusiones (separadas por coma)<input type="text" id="avoidText" value="${esc(dietAvoid)}" placeholder="Ej: picante, cebolla cruda"></label>
+    ${modOn("habitos") ? `<label class="f">Suplementos que querés poder marcar (separados por coma)<input type="text" id="suppText" value="${esc(supps)}" placeholder="Ej: vitamina D, magnesio"></label>` : ""}
+  </div>`;
+  $("#tab-scoring").innerHTML = `${profile}${guidePanel()}
   <div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Mis comidas</h2><button class="btn" data-action="libManage">Abrir</button></div>
     <p class="small muted" style="margin:8px 0 0">${foods.length ? `${foods.length} ${foods.length===1?"guardada":"guardadas"}. ` : ""}Recetas y snacks que repetís, con sus ingredientes reales. Se eligen al registrar una comida y no se vuelven a estimar.</p></div>
   ${(()=>{ const cat = buildCatalog("almuerzo"), n = dupClusters(cat).length; return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tus alimentos</h2><button class="btn" data-action="dupOpen" ${n?"":"disabled"}>${n ? `Revisar ${n} ${n===1?"duplicado":"duplicados"}` : "Sin duplicados"}</button></div><p class="small muted" style="margin:8px 0 0">${cat.length} alimentos distintos en tu historial. Es la lista del selector: unificar duplicados la mantiene limpia.</p></div>`; })()}
-  <div class="panel">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Cómo se calcula</h2><span class="num small muted">Configuración ${cfgVersion(c)}</span></div>
+  <details class="panel adv"${st.advOpen?" open":""}><summary><h2 style="margin:0;display:inline">Avanzado: cómo se calcula el puntaje</h2></summary>
+  <div class="stack" style="margin-top:10px">
+  <div>
+    <div class="row" style="justify-content:space-between"><h3 style="margin:0">Cómo se calcula</h3><span class="num small muted">Configuración ${cfgVersion(c)}</span></div>
     <p class="small" style="max-width:68ch">Claude estima la composición de cada comida (kcal, macros, fibra, carga glucémica, % de alimentos naturales, grasa agregada, gluten, harinas, azúcar, ultraprocesados, plantas). Esa estimación es editable antes de guardar. El score lo calcula esta página con reglas fijas y visibles: Claude no decide el número.</p>
-    <p class="small" style="max-width:68ch"><b>Comida (0–100)</b>: calidad de ingredientes 50%, carga glucémica 27,5%, proteína, fibra y grasa 22,5%. Tres topes, para que los buenos macros no escondan un problema: el score nunca supera la calidad; si algo a evitar pasa del ${Math.round(c.meal.avoidFrom*100)}% de las calorías, la comida no pasa de ${c.meal.avoidCap} y baja cuanto más pesa (un bife no compensa una hamburguesa de cadena); y una carga glucémica alta la limita (con CG ${c.meal.glBad} o más, máximo ${Math.round(c.meal.glCapFloor*100)}). En comidas de menos de 300 kcal los macros pesan la mitad. Comidas de menos de ${c.meal.neutralKcal} kcal son neutras. Si falta un dato requerido, la comida queda “sin evaluar”, nunca en cero.<br>
-    <b>Día (0–100)</b> = promedio de las comidas ponderado por kcal, menos los modificadores de alcohol, horario, ventana, ingestas y feculentos en la cena. Lo que comés dentro de 60 minutos cuenta como una sola ingesta. El alcohol nunca baja el score de la comida; impacta en el día.<br>
+    <p class="small" style="max-width:68ch"><b>Comida (0–100)</b>: calidad de ingredientes ${pc(W.natural)}, carga glucémica ${pc(W.gl)}, proteína, fibra y grasa ${pc(W.protein+W.fiber+W.fat)}. Tres topes, para que los buenos macros no escondan un problema: el score nunca supera la calidad; si algo a evitar pasa del ${Math.round(c.meal.avoidFrom*100)}% de las calorías, la comida no pasa de ${c.meal.avoidCap} y baja cuanto más pesa (un bife no compensa una hamburguesa de cadena); y una carga glucémica alta la limita (con CG ${c.meal.glBad} o más, máximo ${Math.round(c.meal.glCapFloor*100)}). En comidas de menos de 300 kcal los macros pesan la mitad. Comidas de menos de ${c.meal.neutralKcal} kcal son neutras. Si falta un dato requerido, la comida queda “sin evaluar”, nunca en cero.<br>
+    <b>Día (0–100)</b> = promedio de las comidas ponderado por kcal, menos los modificadores que tengas activos (alcohol, cena tardía, porciones fuera de la guía${c.day.windowPenalty>0?", ventana":""}${c.day.starchDinnerPenalty>0?", feculentos en la cena":""}). Lo que comés dentro de 60 minutos cuenta como una sola ingesta. El alcohol nunca baja el score de la comida; impacta en el día.<br>
     <b>Historial</b>: cada registro guarda la versión con la que se puntuó. Cambiar la configuración no reescribe el pasado salvo que lo pidas.</p>
   </div>
-  <div class="panel"><h2>Calidad de ingredientes</h2>
+  <div><h3>Pesos</h3><div class="scroll"><table class="cfg-table">
+    ${w("natural","Calidad de ingredientes","Qué parte de la comida está dentro de tu guía.")}
+    ${w("gl","Carga glucémica","Cuánto sube la glucosa.")}
+    ${w("protein","Proteína","Por densidad: gramos cada 100 kcal.")}
+    ${w("fiber","Fibra","Por densidad: gramos cada 100 kcal.")}
+    ${w("fat","Carga grasa","Gramos de grasa de la comida.")}
+  </table></div></div>
+  <div><h3>Calidad de ingredientes</h3>
     <p class="small muted" style="margin:0 0 6px">Cada componente de la comida se clasifica como dentro de la guía (cuenta 100%), a limitar o a evitar. La calidad es el promedio ponderado por las calorías de cada componente, así que un poco de pan rallado pesa menos que un plato de pasta. El score de la comida nunca puede superar su calidad.</p>
     <div class="scroll"><table class="cfg-table">
     ${p("meal.limitW","Valor de un componente a limitar (0–1)",`Según tu guía: ${esc(guide.limit.slice(0,90))}…`,0.05)}
@@ -3206,13 +3241,13 @@ function renderScoring(){
     ${p("day.discPenalty","Resta al día por cada porción de más","",1)}
     ${p("meal.glCapFloor","Tope glucémico: piso (0–1)","0,6 = con carga glucémica alta la comida no pasa de 60.",0.05)}
     </table></div></div>
-  <div class="panel"><h2>Qué evitar (penalidades sobre "Comida natural")</h2>
+  <div><h3>Penalidades (comidas sin desglose de ingredientes)</h3>
     <p class="small muted" style="margin:0 0 6px">Cada valor se resta del componente (0 a 1). Se acumulan: un pan blanco suma gluten + harina refinada.</p>
     <div class="scroll"><table class="cfg-table">
     ${p("meal.upfCap","Tope si hay ultraprocesado (0–1)","El componente no puede superar este valor.",0.05)}
-    ${p("meal.gluten","Gluten","Trigo, cebada, centeno y derivados. Pan de masa madre exento. 0 = no penaliza.",0.05)}
+    ${p("meal.gluten","Gluten","Trigo, cebada, centeno y derivados. 0 = no penaliza.",0.05)}
     ${p("meal.refinedFlour","Harina refinada o enriquecida","De cualquier cereal: pan blanco, pastas, rebozados, maicena.",0.05)}
-    ${p("meal.refinedSugar","Azúcar refinada / jarabes","Fruta entera y miel no cuentan.",0.05)}
+    ${p("meal.refinedSugar","Azúcar refinada / jarabes","Azúcar de mesa, jarabes y productos endulzados. Fruta entera no cuenta.",0.05)}
     ${p("meal.seedOil","Aceite de semillas refinado","Girasol, maíz, soja, canola, mezcla, margarina.",0.05)}
     ${p("meal.seedOilFried","Aceite de semillas para freír","Reemplaza al anterior cuando la comida es frita.",0.05)}
     ${p("meal.animalFat","Manteca / ghee / grasa animal","0 = neutro.",0.05)}
@@ -3220,10 +3255,8 @@ function renderScoring(){
     ${p("meal.unknownFat","Grasa desconocida","Restaurante o preparación no informada.",0.05)}
     ${p("meal.otherAvoid","Otros a evitar (lista personal)","Se aplica si aparece cualquiera de la lista de abajo.",0.05)}
     </table></div>
-    <label class="f" style="margin-top:10px">Suplementos que querés poder marcar (separados por coma)<input type="text" id="suppText" value="${esc(supps||DEFAULT_SUPPS)}"></label>
-    <label class="f" style="margin-top:10px">Lista personal de exclusiones (separadas por coma)<input type="text" id="avoidText" value="${esc(dietAvoid)}" placeholder="Ej: edulcorantes, embutidos, lácteos ultrapasteurizados"></label>
   </div>
-  <div class="panel"><h2>Umbrales por comida</h2><div class="scroll"><table class="cfg-table">
+  <div><h3>Umbrales por comida</h3><div class="scroll"><table class="cfg-table">
     ${p("meal.glGood","CG óptima (≤)","Carga glucémica que puntúa 100%.")}
     ${p("meal.glBad","CG que puntúa cero (≥)","")}
     ${p("meal.proteinPer100","Proteína cada 100 kcal (g)","Se mide por densidad, así un snack chico y una comida grande se evalúan con la misma vara. 5 g/100 kcal ≈ 35 g en 700 kcal.",0.1)}
@@ -3233,27 +3266,22 @@ function renderScoring(){
     ${p("meal.friedPenalty","Penalidad por frito (0–1)","Se resta del componente grasa.",0.05)}
     ${p("meal.neutralKcal","Umbral de comida neutra (kcal)","Por debajo no puntúa.")}
   </table></div></div>
-  <div class="panel"><h2>Modificadores del día</h2><div class="scroll"><table class="cfg-table">
+  <div><h3>Modificadores del día</h3><div class="scroll"><table class="cfg-table">
     ${p("day.alcoholPerUnit","Alcohol: puntos por unidad","Unidad estándar de 10 g.",0.5)}
     ${p("day.alcoholMax","Alcohol: tope de penalidad","")}
     ${p("day.bedtime","Hora habitual de dormir","Referencia para cena tardía.")}
     ${p("day.lateHours","Cena tardía: horas mínimas antes de dormir","Reflujo y calidad de sueño.",0.5)}
     ${p("day.latePenalty","Cena tardía: penalidad","")}
     ${p("day.windowHours","Ventana de ingesta máxima (h)","Primera a última ingesta con ≥ umbral neutro.",0.5)}
-    ${p("day.windowPenalty","Ventana excedida: penalidad","")}
+    ${p("day.windowPenalty","Ventana excedida: penalidad","0 = no se controla la ventana.")}
     ${p("day.maxMeals","Máximo de ingestas por día","Cuentan las de ≥ umbral neutro.")}
     ${p("day.extraMealPenalty","Penalidad por ingesta extra","")}
     ${p("day.dinnerFrom","Desde qué hora es cena","")}
     ${p("day.starchDinnerPenalty","Feculentos/cereales en la cena sin actividad física","0 = no penaliza. Se desactiva marcando \"Hice actividad física\" en el día.")}
     ${p("day.caffeineMax","Cafeína máxima (porciones)","Informativo, no resta.",0.5)}
-  </table></div></div>
-  <div class="panel"><h2>Objetivos diarios (solo informativos)</h2><div class="scroll"><table class="cfg-table">
-    ${p("targets.protein","Proteína diaria (g)","No afecta el score. Se muestra como barra.")}
-    ${p("targets.fiber","Fibra diaria (g)","")}
-    ${p("targets.plantsWeek","Plantas distintas por semana","Indicador semanal de diversidad.")}
-    ${p("targets.fishWeek","Comidas con pescado por semana","Priorizá pescado graso: salmón, caballa, sardinas, trucha.")}
     ${p("targets.autoFast","Ayuno automático (1 = sí, 0 = no)","Si la primera comida del día es después de las 12, el desayuno queda como ayuno sin marcarlo.")}
   </table></div></div>
+  </div></details>
   <div class="panel stack">
     <h2 style="margin:0">Contexto para la lectura semanal</h2>
     <p class="small muted" style="margin:0">Texto libre que se envía a Claude solo al generar la lectura semanal. Queda en tu espacio privado de esta página.</p>
@@ -3468,7 +3496,7 @@ function renderDay(){
       <p class="actnote">Con actividad física, los feculentos en la cena no restan.</p>`; })()}
     ${WEARABLES && nt ? `<div class="whoopline"><span class="muted">Whoop, noche siguiente</span><span class="num">Rec ${r0(nt.rec)}%</span><span class="num">HRV ${r0(nt.hrv)} ms</span><span class="num">FC ${r0(nt.rhr)}</span>${isNum(nt.sleep)?`<span class="num">${r1(nt.sleep/60)} h</span>`:""}</div>` : ""}
   </div>`;
-  const slots = SLOTS.map(s=>{
+  const slots = activeSlots(st.day).map(s=>{
     const all = list.filter(m=>mealType(m)===s.k);
     const ms = all.filter(m=>!m.skipped), sk = all.find(m=>m.skipped);
     const body = ms.length ? ms.map(mealCard).join("")
@@ -3680,7 +3708,7 @@ document.addEventListener("click", async e=>{
     case "del": st.confirmDel = null; st.menu = null; try{ await removeMeal(id); }catch{} break;
     case "readWeek": await readWeek(); break;
     case "saveCfg": { const {c,errs}=readCfgInputs(); if (errs.length){ $("#cfgStatus").textContent = "No se guardó: "+errs.join("; ")+"."; break; }
-      readGuideInputs(); cfg = c; st.cfgBase = null; context = ($("#ctxText")?.value || "").slice(0,2000); dietAvoid = ($("#avoidText")?.value || "").slice(0,400); supps = ($("#suppText")?.value || "").slice(0,400);
+      readGuideInputs(); cfg = c; st.cfgBase = null; context = ($("#ctxText")?.value || "").slice(0,2000); if ($("#avoidText")) dietAvoid = $("#avoidText").value.slice(0,400); if ($("#suppText")) supps = $("#suppText").value.slice(0,400);
       let ok = true; try{ await persistProfile(); }catch{ ok = false; }
       renderAll(); renderScoring(); $("#cfgStatus").textContent = ok ? "Guardado · "+cfgVersion(cfg) : "No se pudo guardar. Reintentá."; break; }
     case "resetCfg": st.cfgBase = baseCfg(); renderScoring(); $("#cfgStatus").textContent = "Valores por defecto de tu perfil cargados. Guardá para aplicarlos."; break;
@@ -3780,7 +3808,7 @@ async function saveIntake(){
   readIntakeInputs();
   const x = st.gate.x;
   const {g, c, avoidList} = guideFromIntake(x);
-  guide = g; cfg = c; st.cfgBase = null; intake = clone(x); consent = {v:CONSENT_V, at:Date.now()};
+  guide = g; cfg = c; st.cfgBase = null; intake = clone(x); mods = {...(x.mods||{})}; consent = {v:CONSENT_V, at:Date.now()};
   dietAvoid = avoidList;
   context = String(x.ctx||"").slice(0,2000);
   onboardNeeded = false;
@@ -3832,7 +3860,7 @@ function renderInbox(){
 }
 function guidePanel(){
   const ex = isOwner ? `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Feedback de testers</h2><button class="btn" data-action="inboxLoad">${inbox?"Actualizar":"Ver"}</button></div><div id="inbox"></div></div>` : "";
-  return `<div class="panel stack gpanel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tu guía</h2><button class="btn" data-action="intakeRedo">Rehacer perfil</button></div>
+  return `<div class="panel stack gpanel"><h2 style="margin:0">Tu guía</h2>
     <p class="small muted" style="margin:0">${esc(guide.name||"Personalizada")}. Claude clasifica cada componente con estas tres listas y la app puntúa con ellas. Podés editarlas.</p>
     <label class="f">Dentro de la guía<textarea id="gdOk" rows="3">${esc(guide.ok)}</textarea></label>
     <label class="f">A limitar<textarea id="gdLimit" rows="2">${esc(guide.limit)}</textarea></label>
@@ -3869,6 +3897,13 @@ document.addEventListener("click", ev => {
   }
 });
 document.addEventListener("change", ev => { if (ev.target.id==="gConsent"){ readIntakeInputs(); renderGate(); } });
+document.addEventListener("change", async ev => {                     // Ajustes › Qué registrás
+  const k = ev.target.dataset?.mod; if (!k) return;
+  mods = {...Object.fromEntries(MODS.map(([m])=>[m, modOn(m)])), [k]: ev.target.checked};
+  applyNav(); renderAll(); renderScoring();
+  try{ await persistProfile(); }catch{ showToast("No se pudo guardar. Revisá la conexión."); }
+});
+document.addEventListener("toggle", ev => { if (ev.target.classList?.contains("adv")) st.advOpen = ev.target.open; }, true);
 document.addEventListener("keydown", e => { if (e.key==="Escape" && st.gate && !gateLocked()){ e.stopImmediatePropagation(); closeGate(); } }, true);
 
 function applyNav(){
@@ -3893,7 +3928,7 @@ setTab("hoy");
       storeOk = true;
       profileRef.onSnapshot(s=>{
         const first = !profileLoaded; profileLoaded = true;
-        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps;
+        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps; mods = d.mods && typeof d.mods==="object" ? clone(d.mods) : null;
           if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false;
             if (!Array.isArray(guide.excl) && Array.isArray(intake?.excl)) guide.excl = intake.excl.slice(); }
           else onboardNeeded = true;
