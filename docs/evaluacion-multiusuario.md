@@ -65,6 +65,7 @@ Pendiente:
 - Hábitos definidos por el usuario (hoy son agua, café y mate).
 - Whoop como integración opcional en Ajustes.
 - Versión fuera de claude.ai: un `NB_PLATFORM` con almacenamiento local y la IA que use cada uno.
+- Compartir resultados con un amigo o un coach. En claude.ai los permisos de la base de datos van por rol (invitados, editores, dueño), no por persona, y los testers están invitados como editores, así que no se puede dar lectura a una persona elegida. Opciones evaluadas el 2026-11-30: un resumen para copiar y mandar (privado, simple), una tabla opcional visible para todos los invitados, o permisos por persona con un servidor propio en la versión fuera de claude.ai. Se decidió esperar.
 
 ## Orden sugerido (original)
 

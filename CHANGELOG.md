@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.38 — 2026-11-30
+
+- Desayuno y merienda son un solo plato: al elegir de la lista no aparecen entrada, principal, postre y bebida, y las sugerencias son de desayuno.
+
 ## 0.37 — 2026-11-30
 
 Primer feedback de testers:
