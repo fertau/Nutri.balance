@@ -17,7 +17,7 @@ const TEST_GUIDE = {name:"Guía estricta de prueba", desc:"", cacao:85, seedOilA
   limit:"pan común o integral, masas y tapas de trigo, rebozados, queso crema o untable, crema, chocolate <85%, maní, alcohol, salsas caseras con azúcar",
   avoid:"fiambres y embutidos comerciales, medialunas, facturas, galletitas, golosinas, gaseosas, aderezos industriales, ultraprocesados, aceite de girasol/maíz/canola/soja/mezcla, margarina, azúcar de mesa",
   text:"comida real, sin gluten ni aceites de semillas", pautas:"feculentos solo con actividad física"};
-const src = SRC.replace('const LEGACY_V2 = {', 'const APP_DEFAULT_CFG = DEFAULT_CFG;\nconst LEGACY_V2 = {').replace('const DEFAULT_CFG = {', 'const DEFAULT_CFG = JSON.parse(JSON.stringify(TEST_CFG)); const _APP_CFG_UNUSED = {');
+const src = SRC.replace('const WEARABLES = false;','const WEARABLES = true;').replace('const LEGACY_V2 = {', 'const APP_DEFAULT_CFG = DEFAULT_CFG;\nconst LEGACY_V2 = {').replace('const DEFAULT_CFG = {', 'const DEFAULT_CFG = JSON.parse(JSON.stringify(TEST_CFG)); const _APP_CFG_UNUSED = {');
 const cut=(a,b)=>src.slice(src.indexOf(a), b?src.indexOf(b):undefined).replace('let guide = clone(GUIDES.real);','GUIDES.ft = clone(TEST_GUIDE); GUIDES.ft.key = "ft"; let guide = clone(GUIDES.ft);');
 const code = cut('/* ---------- Config','/* ---------- State') ;
 const wh = cut('function parseCSV','function pearson') + cut('function pearson','function renderWhoop');
@@ -170,7 +170,7 @@ dayMeta={};
 console.log(pass+" passed, "+fail+" failed (with habits)");
 // fast entry
 eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Body','/* ---------- Refining') + `
-var meals=[]; var cfg=DEFAULT_CFG; var supps=""; var saveDay=()=>{};
+var meals=[]; var cfg=DEFAULT_CFG; var supps=""; var saveDay=()=>{}; profileLoaded=true;   // legacy profile: every module on
 const x=normExtras({reaction:{feel:"heavy",sx:["gases","nope"]},habits:{mate:2,cafe:"1",agua:0,sup:["creatina","Unobtainium"]}});
 ok(x.reaction.feel==="heavy" && x.reaction.sx.join()==="gases" && x.habits.mate===2 && x.habits.cafe===1 && x.habits.sup.join()==="Creatina",'extras normalized to vocab');
 ok(normExtras({reaction:{feel:null,sx:[]},habits:{mate:0,cafe:0,agua:0,sup:[]}}).reaction===null && normExtras({}).habits===null,'empty extras -> nothing');
@@ -524,8 +524,17 @@ const kept = mergeCfg(legacy, DEFAULT_CFG, {});
 ok2(kept.day.windowPenalty===5 && kept.cv===3, 'hand-tuned configs (no setup) are kept');
 const d=scoreDay([{date:'2026-10-29',time:'08:00',type:'desayuno',attrs:{kcal:500,protein_g:30,fiber_g:8,fat_g:15,glycemic_load:10,whole_pct:100,starch:true}},{date:'2026-10-29',time:'21:30',type:'cena',attrs:{kcal:600,protein_g:40,fiber_g:8,fat_g:20,glycemic_load:10,whole_pct:100,starch:true}}],DEFAULT_CFG);
 ok2(d.mods.length===0, 'a 13.5 h day with starch at dinner has no penalties by default: '+JSON.stringify(d.mods));
+let r=guideFromIntake({style:'real',weight:'70',cond:['glucosa','grasas','reflujo','presion'],rules:{window:'12',starchNight:true,skipBreakfast:true}});
+ok2(r.c.weights.gl===35 && r.c.meal.fatGood===35 && r.c.day.lateHours===3, 'conditions adjust the config');
+ok2(/mucha sal/.test(r.g.limit) && /cuida: glucosa/.test(r.g.text), 'conditions reach the lists Claude uses');
+ok2(r.c.day.windowHours===12 && r.c.day.windowPenalty===5 && r.c.day.starchDinnerPenalty===5 && r.c.targets.autoFast===1, 'chosen rules turn on');
+r=guideFromIntake({style:'real',weight:'70'});
+ok2(r.c.day.windowPenalty===0 && r.c.day.starchDinnerPenalty===0 && r.c.targets.autoFast===0, 'no rules unless chosen');
+intake={mods:{habitos:true}}; ok2(modOn('habitos') && !modOn('sintomas'), 'modules follow the profile');
+intake=null; profileLoaded=true; onboardNeeded=false; ok2(modOn('sintomas') && modOn('habitos'), 'profiles from before the setup keep every module');
+ok2(WEARABLES===false, 'Whoop is off');
 `);
-ok2(!/prediabet|ves[ií]cula|nutricionista \(/i.test(SRC), 'no personal health notes in the page');
+ok2(!/con tu prediabetes|por la ves[ií]cula|nutricionista \(fernando|soja no orgánica/i.test(SRC), 'no personal health notes in the page');
 console.log(pass2+" passed, "+fail2+" failed (neutral defaults)");
 if (fail2) process.exitCode = 1;
 }

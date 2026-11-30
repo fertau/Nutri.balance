@@ -591,8 +591,9 @@ const LEGACY_V2 = {
 const NOVA = {1:1, 2:0.85, 3:0.5, 4:0};
 const FAT_TYPES = {oliva:"Oliva en crudo", oliva_cocida:"Oliva usado para cocinar", palta:"Palta", animal:"Manteca / ghee / grasa animal", coco:"Coco", semillas:"Aceite de semillas refinado", ninguna:"Sin grasa agregada", desconocida:"Desconocida"};
 var dayMeta = {};
+const WEARABLES = false;   // Whoop import is off for now: its data stays stored but nothing reads or shows it
 function activityFor(date){
-  const ws = ((typeof whoop!=="undefined" && whoop.workouts?.[date]) || []).filter(w=>(w.dur||0)>=20 || (w.strain||0)>=6);
+  const ws = ((WEARABLES && typeof whoop!=="undefined" && whoop.workouts?.[date]) || []).filter(w=>(w.dur||0)>=20 || (w.strain||0)>=6);
   const manual = dayMeta[date]?.trained;
   if (manual===true || manual===false) return {active:manual, source:"manual", workouts:ws};
   return {active:ws.length>0, source:ws.length?"whoop":"none", workouts:ws};
@@ -1010,13 +1011,26 @@ const GOALS = [
   {k:"musculo", l:"Ganar músculo", d:"Proteína alta alrededor del entrenamiento.", pk:2.0},
   {k:"glucosa", l:"Cuidar la glucosa", d:"Pesa más la carga glucémica.", pk:1.6}
 ];
+const CONDS = [
+  ["glucosa","Glucosa alta, prediabetes o diabetes","Pesa más la carga glucémica."],
+  ["grasas","Vesícula o digestión de grasas","Límite de grasa por comida más bajo y las frituras restan más."],
+  ["colesterol","Colesterol o triglicéridos","La grasa animal y las frituras restan."],
+  ["reflujo","Reflujo o acidez","Resta comer cerca de la hora de dormir."],
+  ["presion","Presión alta","Los alimentos con mucha sal pasan a \"a limitar\"."],
+  ["digestivo","Hinchazón o colon irritable","Activa el registro de síntomas para encontrar qué te cae mal."]
+];
+const MODS = [
+  ["sintomas","Cómo te caen las comidas","Síntomas digestivos después de comer y un check-in diario. Sirve para encontrar qué te cae mal."],
+  ["habitos","Hábitos","Agua, café, mate y suplementos de cada día."]
+];
 const EXCL = [
   ["gluten","Gluten"],["lacteos","Lácteos"],["legumbres","Legumbres"],["soja","Soja"],["cerdo","Cerdo"],["mariscos","Mariscos"],
-  ["frutos secos","Frutos secos"],["huevo","Huevo"],["azucar","Azúcar agregada"],["alcohol","Alcohol"],["aceites de semillas","Aceites de semillas"],["edulcorantes","Edulcorantes"]
+  ["frutos secos","Frutos secos"],["mani","Maní"],["huevo","Huevo"],["azucar","Azúcar agregada"],["alcohol","Alcohol"],["aceites de semillas","Aceites de semillas"],["edulcorantes","Edulcorantes"]
 ];
 let guide = clone(GUIDES.real);              // reemplazada por la del perfil al cargar
 let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false;
 const gtx = k => (guide.tx && guide.tx[k]) ?? GENERIC_TX[k];
+const modOn = k => intake ? !!intake.mods?.[k] : profileLoaded && !onboardNeeded;   // legacy profiles without setup keep every module
 const qRule = () => `"ok" (${guide.ok}), "limit" (${guide.limit}), "avoid" (${guide.avoid}${(dietAvoid||"").trim() ? ", "+dietAvoid.trim() : ""}). Si un componente está en "avoid", es "avoid" aunque también aparezca en otra lista.`;
 function deepMerge(base, over){
   const out = clone(base);
@@ -1029,6 +1043,7 @@ function deepMerge(base, over){
 const defaultCfg = () => deepMerge(DEFAULT_CFG, guide.cfg || {});
 const baseCfg = () => intake ? guideFromIntake(intake).c : defaultCfg();
 function guideFromIntake(x){
+  x = {cond:[], rules:{}, ...x};
   const base = GUIDES[x.style] || GUIDES.real;
   const g = clone(base); g.key = base.key; delete g.hidden;
   let c = deepMerge(DEFAULT_CFG, base.cfg || {});
@@ -1046,6 +1061,20 @@ function guideFromIntake(x){
   if (base.key==="veg") c.targets.fishWeek = 0;
   if (isNum(+x.meals) && x.meals!=="") c.day.maxMeals = Math.max(2, Math.min(6, +x.meals));
   if (/^\d{2}:\d{2}$/.test(x.bed||"")) c.day.bedtime = x.bed;
+  // conditions to take care of
+  const cond = x.cond || [];
+  if (cond.includes("glucosa")) c.weights = {...c.weights, gl:Math.max(c.weights.gl, 35)};
+  if (cond.includes("grasas")){ c.meal.fatGood = Math.min(c.meal.fatGood, 35); c.meal.fatBad = Math.min(c.meal.fatBad, 70); c.meal.friedPenalty = Math.max(c.meal.friedPenalty, 0.4); }
+  if (cond.includes("colesterol")){ c.meal.animalFat = Math.max(c.meal.animalFat, 0.1); c.meal.friedPenalty = Math.max(c.meal.friedPenalty, 0.4); }
+  if (cond.includes("reflujo")){ c.day.lateHours = Math.max(c.day.lateHours, 3); c.day.latePenalty = Math.max(c.day.latePenalty, 8); }
+  if (cond.includes("presion")) g.limit += ", alimentos con mucha sal (snacks salados, embutidos, caldos en cubo, salsas industriales)";
+  if (cond.length) g.text += `; cuida: ${cond.map(k=>(CONDS.find(o=>o[0]===k)||[k,k])[1].toLowerCase()).join(", ")}`;
+  g.cond = cond.slice();
+  // rules the user chose to follow
+  const r = x.rules || {};
+  if (+r.window >= 8 && +r.window <= 16){ c.day.windowHours = +r.window; c.day.windowPenalty = 5; }
+  if (r.starchNight) c.day.starchDinnerPenalty = Math.max(c.day.starchDinnerPenalty, 5);
+  if (r.skipBreakfast) c.targets.autoFast = 1;
   const extra = String(x.extra||"").trim();
   const avoidList = [...ex.map(k=>(EXCL.find(e=>e[0]===k)||[k,k])[1].toLowerCase()), ...(extra?[extra]:[])].join(", ");
   if (ex.length) g.text += `; excluye: ${avoidList}`;
@@ -1300,7 +1329,7 @@ function symptomCounts(){
 
 /* UI: reaction on meal card */
 function reactionBlock(m){
-  if (m.skipped || m.pending || m.evalError) return "";
+  if (!modOn("sintomas") || m.skipped || m.pending || m.evalError) return "";
   const r = m.reaction;
   const ageMin = (Date.now() - new Date(m.date+"T"+(m.time||"12:00")).getTime())/60000;
   const editing = st.reactEdit===m.id;
@@ -1323,6 +1352,7 @@ async function saveReaction(m){
 const CHK = [["hinchazon","Hinchazón"],["gases","Gases"],["pesadez","Pesadez o saciedad excesiva"],["acidez","Acidez o reflujo"]];
 const LV = ["Nada","Leve","Moderado","Fuerte"];
 function checkinBlock(date){
+  if (!modOn("sintomas")) return "";
   const c = dayMeta[date]?.checkin;
   const open = st.checkinOpen===date;
   if (c && !open){
@@ -1384,7 +1414,7 @@ function alcoholPanelHTML(){
   return `<div class="panel">
     <h2>Alcohol</h2>
     <p class="small" style="margin:0">Últimos 30 días: <b>${a30.length} de ${last30.length}</b> días con registro tuvieron alcohol${u30?` · ${r1(u30)} unidades registradas`:""}.</p>
-    <p class="small muted" style="margin:4px 0 10px">Cuenta lo que cargás en Nutribalance (vino, cerveza, tragos se detectan solos) y, para días sin registro, tu respuesta en el Journal de Whoop.</p>
+    <p class="small muted" style="margin:4px 0 10px">Cuenta lo que cargás en Nutribalance (vino, cerveza, tragos se detectan solos)${WEARABLES ? " y, para días sin registro, tu respuesta en el Journal de Whoop" : ""}.</p>
     ${rows ? `<div class="scroll"><table class="cmp"><thead><tr><th>Efecto</th><th>Con</th><th>Sin</th><th>Δ</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="small muted" style="margin:0">Cuando haya noches de Whoop o check-ins después de días con y sin alcohol, el efecto aparece acá.</p>`}
   </div>`;
 }
@@ -1407,6 +1437,7 @@ function habitsSummary(h){
   return p.join(" · ");
 }
 function habitsBlock(d){
+  if (!modOn("habitos")) return "";
   const h = habitsOf(d) || {};
   const open = st.habitsOpen===d;
   const caf = (h.mate||0)+(h.cafe||0);
@@ -1489,6 +1520,7 @@ function bodyInsightsHTML(){
     return {k,label,nY:yes.length,nN:no.length,mY:mean(yes),mN:mean(no)};
   }).filter(r=>r.nY>=3 && r.nN>=3 && r.mY-r.mN>=1).sort((a,b)=>(b.mY-b.mN)-(a.mY-a.mN)).slice(0,5);
   const top = sus[0];
+  if (!modOn("sintomas")) return alcoholPanelHTML() + (modOn("habitos") ? habitsPanelHTML() : "");
   return `
   <div class="panel">
     <h2>Cómo te cae lo que comés</h2>
@@ -1496,7 +1528,7 @@ function bodyInsightsHTML(){
     ${Object.keys(sc).length?`<div class="tags" style="margin-top:10px">${Object.entries(sc).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="tag warn">${SX[k]} ${n}×</span>`).join("")}</div>`:""}
   </div>
   ${alcoholPanelHTML()}
-  ${habitsPanelHTML()}
+  ${modOn("habitos") ? habitsPanelHTML() : ""}
   <div class="panel">
     <h2>Sospechosos</h2>
     ${sus.length ? `<p class="lead">Porcentaje de comidas que te cayeron mal.</p>` + sus.map(r=>cmpRow(r, `<span class="tag ${r.level==="fuerte"?"bad":"warn"}">${r.level==="fuerte"?"Señal clara":"Posible"}</span>`, r.labels.length>1?"Aparecen siempre juntos en lo que registraste. Para separarlos hay que comerlos por separado.":"", r.level==="fuerte"?"is-bad":"is-warn")).join("")
@@ -1537,8 +1569,8 @@ function extrasSummary(x){
 }
 function applyExtras(m, x){
   if (!x) return false;
-  if (x.reaction?.feel && !m.reaction?.feel) m.reaction = {feel:x.reaction.feel, sx:x.reaction.sx, at:Date.now(), source:"texto"};
-  if (x.habits){
+  if (modOn("sintomas") && x.reaction?.feel && !m.reaction?.feel) m.reaction = {feel:x.reaction.feel, sx:x.reaction.sx, at:Date.now(), source:"texto"};
+  if (x.habits && modOn("habitos")){
     const h = {...(dayMeta[m.date]?.habits||{})};
     for (const k of ["mate","cafe","agua"]) if (x.habits[k]) h[k] = Math.round(((h[k]||0) + x.habits[k])*10)/10;
     if (x.habits.sup.length) h.sup = [...new Set([...(h.sup||[]), ...x.habits.sup])];
@@ -1648,18 +1680,18 @@ function renderCloseSheet(){
   <div class="sheet stack closeday" role="dialog" aria-modal="true" aria-label="Cerrar el día">
     <div class="grab"></div>
     <div class="row" style="justify-content:space-between"><h3>Cerrar ${esc(dayLabel(d).toLowerCase())}</h3><button class="linkbtn" data-action="closeDone">Listo</button></div>
-    <section><h4>1 · ¿Cómo te cayó?</h4>
+    ${modOn("sintomas") ? `<section><h4>¿Cómo te cayó?</h4>
       ${pend.length ? pend.map(m=>`<div class="cd-meal"><div class="cd-t">${esc(m.attrs?.title||m.text||"Comida")}<span>${SLOT[mealType(m)]?.l||""} · ${esc(m.time||"")}</span></div><div class="feel" role="group">${Object.entries(FEEL).map(([k,l])=>`<button data-action="feel" data-id="${m.id}" data-f="${k}">${l}</button>`).join("")}</div></div>`).join("") : `<p class="small muted">Todas las comidas tienen respuesta.</p>`}
       ${done.length ? `<p class="small muted" style="margin:6px 0 0">${done.map(m=>`${esc(m.attrs?.title||"")}: ${FEEL[m.reaction.feel].toLowerCase()}`).join(" · ")}</p>` : ""}
     </section>
-    <section><h4>2 · ¿Cómo estuvo la panza?</h4>
+    <section><h4>¿Cómo estuvo la panza?</h4>
       ${seg("panza",[0,1,2,3],LV)}
       <div class="ck-l" style="margin-top:12px">Energía</div>${seg("energia",[1,2,3,4,5],["1","2","3","4","5"])}
       <button class="linkbtn" data-action="closeDetail" style="margin-top:8px">${st.closeDetail?"Menos detalle":"Más detalle: hinchazón, gases, acidez, foco, baño"}</button>
       ${st.closeDetail ? `<div class="stack" style="gap:10px;margin-top:6px">${CHK.map(([k,l])=>`<div><div class="ck-l">${l}</div>${seg(k,[0,1,2,3],LV)}</div>`).join("")}<div><div class="ck-l">Foco</div>${seg("foco",[1,2,3,4,5],["1","2","3","4","5"])}</div><div><div class="ck-l">Baño</div>${seg("bano",["normal","estrenido","blanda","no"],["Normal","Estreñido","Blanda","No fui"])}</div></div>` : ""}
-    </section>
-    <section><h4>3 · Hábitos</h4>${habitsBlock(d)}</section>
-    ${open.length ? `<section><h4>4 · Sin registrar</h4><div class="chips">${open.map(x=>`<button class="chip" data-action="skip" data-type="${x.k}">Salteé ${x.l.toLowerCase()}</button>`).join("")}<button class="chip" data-action="closeAdd">Agregar comida</button></div></section>` : ""}
+    </section>` : ""}
+    ${modOn("habitos") ? `<section><h4>Hábitos</h4>${habitsBlock(d)}</section>` : ""}
+    ${open.length ? `<section><h4>Sin registrar</h4><div class="chips">${open.map(x=>`<button class="chip" data-action="skip" data-type="${x.k}">Salteé ${x.l.toLowerCase()}</button>`).join("")}<button class="chip" data-action="closeAdd">Agregar comida</button></div></section>` : ""}
     <button class="btn primary" data-action="closeDone">Cerrar el día</button>
   </div>`;
 }
@@ -1987,7 +2019,7 @@ function insights(a, e, ctx={}){
   if (P.fiber && P.fiber.s<0.4) worst.push({w:lost("fiber"), t:"Poca fibra", d:`${r0(a.fiber_g)} g. ${gtx("fiber")}`});
   if (P.fat && P.fat.s<0.4) worst.push({w:lost("fat"), t:"Comida muy grasa", d:`${r0(a.fat_g)} g de grasa en una comida. ${gtx("fat")}`});
   if (a.starch && ctx.type==="cena" && !ctx.trained && cfg.day.starchDinnerPenalty>0) worst.push({w:cfg.day.starchDinnerPenalty*3, t:"Feculentos en la cena", d:gtx("starch")});
-  if ((a.alcohol_units||0)>0) worst.push({w:30, t:`Alcohol (${r1(a.alcohol_units)} u)`, d:`Resta ${r0(Math.min(cfg.day.alcoholMax, a.alcohol_units*cfg.day.alcoholPerUnit))} al día. ${Object.keys(whoop.nights||{}).length ? "En tus datos de Whoop es lo que más baja la recuperación." : ""}`});
+  if ((a.alcohol_units||0)>0) worst.push({w:30, t:`Alcohol (${r1(a.alcohol_units)} u)`, d:`Resta ${r0(Math.min(cfg.day.alcoholMax, a.alcohol_units*cfg.day.alcoholPerUnit))} al día. ${""}`});
   best.sort((x,y)=>y.w-x.w); worst.sort((x,y)=>y.w-x.w);
   return {best:best.slice(0,3), worst:worst.slice(0,3)};
 }
@@ -2982,6 +3014,7 @@ function renderWhoop(){
     const cells = metrics.map(([mk])=>{ const idx = paired.map((x,i)=>i).filter(i=>isNum(xv[i])&&isNum(paired[i].n[mk])); const r = pearson(idx.map(i=>xv[i]), idx.map(i=>paired[i].n[mk])); return `<td>${r==null?"–":(r>0?"+":"")+r.toFixed(2)}<span class="muted"> n=${idx.length}</span></td>`; }).join("");
     return `<tr><td>${l}</td>${cells}</tr>`;
   }).join("") : "";
+  if (!WEARABLES){ $("#tab-whoop").innerHTML = bodyInsightsHTML(); return; }
   $("#tab-whoop").innerHTML = bodyInsightsHTML() + `<h2 style="margin:10px 4px 0">Whoop</h2>` + `
   <div class="panel stack">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">Importar datos de Whoop</h2><span class="small muted">${nights.length? `${nights.length} noches · ${nights[0]} a ${nights[nights.length-1]}` : "Sin datos importados"}</span></div>
@@ -3069,8 +3102,7 @@ function renderWeek(){
     ["Días con cena tardía", "late", 0, false],
     ["Comidas con ultraprocesado (%)", "nova4", 0, false],
     ["Carga glucémica media / comida", "gl", 0, false],
-    ["Whoop · recuperación media (%)", "rec", 0, true],
-    ["Whoop · HRV media (ms)", "hrv", 0, true]
+    ...(WEARABLES ? [["Whoop · recuperación media (%)", "rec", 0, true], ["Whoop · HRV media (ms)", "hrv", 0, true]] : [])
   ];
   const fmt = (v,d) => v==null ? "–" : d ? r1(v) : r0(v);
   const delta = (a,b,higherBetter,d) => {
@@ -3127,13 +3159,13 @@ function renderWeek(){
 async function readWeek(){
   if (!sample) return;
   const cur = weekStart(st.day); const A = weekAgg(cur), B = weekAgg(addDays(cur,-7));
-  const pick = w => ({score:w.score&&r0(w.score), dias:w.daysLogged, dias_completos:w.complete, comidas_salteadas:w.skipped, pct_kcal_natural:w.natural&&r0(w.natural), pct_comidas_sin_items_a_evitar:w.clean&&r0(w.clean),plantas_distintas:w.plants, comidas_aceite_semillas:w.seedOil, comidas_pescado:w.fish, dias_mas_de_3_ingestas:w.extraMealDays, cenas_feculentos_sin_actividad_fisica:w.starchDinners, dias_exceso_cafeina:w.caffDays,proteina_dia:w.protein&&r0(w.protein), fibra_dia:w.fiber&&r0(w.fiber), alcohol_u:r1(w.alcohol), dias_alcohol:w.alcDays, cenas_tardias:w.late, pct_comidas_ultraprocesado:w.nova4&&r0(w.nova4), cg_media:w.gl&&r0(w.gl), whoop_recuperacion_media:w.rec&&r0(w.rec), whoop_hrv_media:w.hrv&&r0(w.hrv),
-    dias_detalle:w.per.filter(x=>x.s.n).map(x=>({d:x.d, score:x.s.score, malestar_digestivo_0a12:dayDigest(dayMeta[x.d]?.checkin), habitos:habitsSummary(habitsOf(x.d)), reacciones:meals.filter(m=>m.date===x.d&&m.reaction?.feel).map(m=>`${m.attrs?.title}: ${FEEL[m.reaction.feel]}${(m.reaction.sx||[]).length?" ("+m.reaction.sx.join(", ")+")":""}`), comidas:x.s.evals.map(e=>`${x.d===e.m.date?e.m.time:""} ${e.m.attrs?.title||""} (${e.e.status==="scored"?e.e.score:e.e.status})`)}))});
-  const prompt = `Sos un asesor nutricional clínico-preventivo. Tono directo, rioplatense, sin paternalismo, sin introducción.
+  const pick = w => ({score:w.score&&r0(w.score), dias:w.daysLogged, dias_completos:w.complete, comidas_salteadas:w.skipped, pct_kcal_natural:w.natural&&r0(w.natural), pct_comidas_sin_items_a_evitar:w.clean&&r0(w.clean),plantas_distintas:w.plants, ...(cfg.meal.seedOil>0 ? {comidas_aceite_semillas:w.seedOil} : {}), comidas_pescado:w.fish, [`dias_mas_de_${cfg.day.maxMeals}_ingestas`]:w.extraMealDays, ...(cfg.day.starchDinnerPenalty>0 ? {cenas_feculentos_sin_actividad_fisica:w.starchDinners} : {}), ...(modOn("habitos") ? {dias_exceso_cafeina:w.caffDays} : {}),proteina_dia:w.protein&&r0(w.protein), fibra_dia:w.fiber&&r0(w.fiber), alcohol_u:r1(w.alcohol), dias_alcohol:w.alcDays, cenas_tardias:w.late, pct_comidas_ultraprocesado:w.nova4&&r0(w.nova4), cg_media:w.gl&&r0(w.gl), ...(WEARABLES ? {whoop_recuperacion_media:w.rec&&r0(w.rec), whoop_hrv_media:w.hrv&&r0(w.hrv)} : {}),
+    dias_detalle:w.per.filter(x=>x.s.n).map(x=>({d:x.d, score:x.s.score, ...(modOn("sintomas") ? {malestar_digestivo_0a12:dayDigest(dayMeta[x.d]?.checkin), reacciones:meals.filter(m=>m.date===x.d&&m.reaction?.feel).map(m=>`${m.attrs?.title}: ${FEEL[m.reaction.feel]}${(m.reaction.sx||[]).length?" ("+m.reaction.sx.join(", ")+")":""}`)} : {}), ...(modOn("habitos") ? {habitos:habitsSummary(habitsOf(x.d))} : {}), comidas:x.s.evals.map(e=>`${x.d===e.m.date?e.m.time:""} ${e.m.attrs?.title||""} (${e.e.status==="scored"?e.e.score:e.e.status})`)}))});
+  const prompt = `Sos un asesor nutricional. Tono directo, rioplatense, sin paternalismo, sin introducción. No hagas diagnósticos.
 Contexto personal del usuario: ${context || "(no informado)"}
 Guía del usuario: ${guide.text}${dietAvoid?"; además evita: "+dietAvoid:""}.
 Pautas: máximo ${cfg.day.maxMeals} ingestas/día; ${guide.pautas}.
-Objetivos: ${cfg.targets.plantsWeek} plantas distintas por semana; diarios: proteína ${cfg.targets.protein} g, fibra ${cfg.targets.fiber} g, ventana de ingesta ≤ ${cfg.day.windowHours} h, última ingesta ≥ ${cfg.day.lateHours} h antes de dormir (${cfg.day.bedtime}).
+Objetivos: ${cfg.targets.plantsWeek} plantas distintas por semana; diarios: proteína ${cfg.targets.protein} g, fibra ${cfg.targets.fiber} g${cfg.day.windowPenalty>0 ? `, ventana de ingesta ≤ ${cfg.day.windowHours} h` : ""}, última ingesta ≥ ${cfg.day.lateHours} h antes de dormir (${cfg.day.bedtime}).
 Semana actual: ${JSON.stringify(pick(A))}
 Semana anterior: ${JSON.stringify(pick(B))}
 Devolvé exactamente 3 viñetas ("- "), máximo 35 palabras cada una. Cada una: qué observás (con el dato) y una acción concreta para la próxima semana. Priorizá lo de mayor impacto. Si la cobertura es baja, decilo en una de las viñetas. Nada más.`;
@@ -3428,13 +3460,13 @@ function renderDay(){
     ${(()=>{ const ss=slotState(st.day); const open=SLOTS.filter(x=>ss[x.k]==="open"); const closed = dayMeta[st.day]?.closed; const fast = ss.desayuno==="fast";
       const cta = closed ? `<div class="closed-row"><span class="tag ok">Día cerrado</span><button class="linkbtn" data-action="openClose">Revisar</button></div>` : canClose(st.day) ? `<button class="btn primary closebtn" data-action="openClose">Cerrar el día · 30 segundos</button>` : "";
       return `<div class="mods ${open.length?"muted":""}">${open.length ? `Faltan registrar: ${open.map(x=>x.l.toLowerCase()).join(", ")}.` : closed ? "" : `<span class="tag ok" style="align-self:flex-start">Día completo</span>`}${fast?`<span class="muted">Desayuno: ayuno detectado (primera comida después de las 12).</span>`:""}${cta}</div>`; })()}
-    ${(()=>{ const act=activityFor(st.day); const ws=act.workouts;
+    ${!(cfg.day.starchDinnerPenalty > 0) ? "" : (()=>{ const act=activityFor(st.day); const ws=act.workouts;
       const sub = act.source==="whoop" ? `Detectado en Whoop: ${ws.map(w=>`${esc(w.name)} ${w.start}${w.dur?` · ${r0(w.dur)} min`:""}${w.strain?` · strain ${r1(w.strain)}`:""}`).join("; ")}`
         : act.source==="manual" ? (ws.length ? `Marcado a mano. Whoop registró: ${ws.map(w=>esc(w.name)+" "+w.start).join("; ")}. <button class="linkbtn" data-action="autoAct">Usar Whoop</button>` : "Marcado a mano.")
-        : "Sin datos de Whoop para este día: marcalo si entrenaste o jugaste.";
+        : "Marcalo si hiciste actividad física hoy.";
       return `<label class="switch"><span>Actividad física<small>${sub}</small></span><input type="checkbox" id="trainedChk" ${act.active?"checked":""}></label>
-      <p class="actnote">Habilita feculentos en la cena, como indica la guía.</p>`; })()}
-    ${nt ? `<div class="whoopline"><span class="muted">Whoop, noche siguiente</span><span class="num">Rec ${r0(nt.rec)}%</span><span class="num">HRV ${r0(nt.hrv)} ms</span><span class="num">FC ${r0(nt.rhr)}</span>${isNum(nt.sleep)?`<span class="num">${r1(nt.sleep/60)} h</span>`:""}</div>` : ""}
+      <p class="actnote">Con actividad física, los feculentos en la cena no restan.</p>`; })()}
+    ${WEARABLES && nt ? `<div class="whoopline"><span class="muted">Whoop, noche siguiente</span><span class="num">Rec ${r0(nt.rec)}%</span><span class="num">HRV ${r0(nt.hrv)} ms</span><span class="num">FC ${r0(nt.rhr)}</span>${isNum(nt.sleep)?`<span class="num">${r1(nt.sleep/60)} h</span>`:""}</div>` : ""}
   </div>`;
   const slots = SLOTS.map(s=>{
     const all = list.filter(m=>mealType(m)===s.k);
@@ -3674,7 +3706,8 @@ const DISCLAIMER = `Nutribalance es una herramienta personal en prueba. No es co
 Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco Fernando. Lo que mandes con "Enviar feedback" sí le llega a él, junto con la versión de la app y la pantalla en la que estabas.`;
 function newIntake(){
   const prev = intake ? clone(intake) : null;
-  return prev || {goal:"", style:"", excl:[], extra:"", weight:"", meals:"3", fish:"2", bed:"23:30", ctx:context||""};
+  const x = prev || {goal:"", style:"", excl:[], extra:"", weight:"", meals:"3", fish:"2", bed:"23:30", ctx:context||""};
+  return {cond:[], rules:{window:""}, mods:{}, ...x};
 }
 function openIntake(force){ st.gate = {mode:"intake", x:newIntake(), consent: !!(consent && consent.v>=CONSENT_V), force:!!force, status:""}; renderGate(); }
 function openConsent(){ st.gate = {mode:"consent"}; renderGate(); }
@@ -3712,10 +3745,13 @@ function renderGate(){
       <div class="opts">${GOALS.map(o=>`<button class="opt" data-action="gPick" data-f="goal" data-v="${o.k}" aria-pressed="${x.goal===o.k}"><b>${o.l}</b><span>${o.d}</span></button>`).join("")}</div></div>
     <div class="stack"><div class="gq">2. Cómo querés comer</div>
       <div class="opts">${styles.map(([k,v])=>`<button class="opt" data-action="gPick" data-f="style" data-v="${k}" aria-pressed="${x.style===k}"><b>${esc(v.name)}</b><span>${esc(v.desc)}</span></button>`).join("")}</div></div>
-    <div class="stack"><div class="gq">3. Qué no comés o querés evitar</div>
+    <div class="stack"><div class="gq">3. Algo que tengas que cuidar (opcional)</div>
+      <div class="opts">${CONDS.map(([k,l,d])=>`<button class="opt" data-action="gCond" data-v="${k}" aria-pressed="${x.cond.includes(k)}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>
+      <p class="small muted" style="margin:0">Ajusta el puntaje, no reemplaza la indicación de tu médico o nutricionista.</p></div>
+    <div class="stack"><div class="gq">4. Alergias, intolerancias o lo que no comés</div>
       <div class="chips">${EXCL.map(([k,l])=>`<button class="chip" data-action="gExcl" data-v="${esc(k)}" aria-pressed="${x.excl.includes(k)}">${l}</button>`).join("")}</div>
       <label class="f">Otra cosa (opcional)<input type="text" id="gExtra" maxlength="200" value="${esc(x.extra)}" placeholder="Ej: picante, cebolla cruda"></label></div>
-    <div class="stack"><div class="gq">4. Tu rutina</div>
+    <div class="stack"><div class="gq">5. Tu rutina</div>
       <div class="grid-fields">
         <label class="f">Peso (kg, opcional)<input type="number" inputmode="decimal" id="gWeight" min="35" max="250" value="${esc(x.weight)}"></label>
         <label class="f">Comidas por día<select id="gMeals">${[2,3,4,5,6].map(n=>`<option ${String(n)===String(x.meals)?"selected":""}>${n}</option>`).join("")}</select></label>
@@ -3723,7 +3759,12 @@ function renderGate(){
         <label class="f">Hora de dormir<input type="time" id="gBed" value="${esc(x.bed)}"></label>
       </div>
       <p class="small muted" style="margin:0">El peso solo se usa para calcular tu objetivo de proteína. Sin peso, se usan 110 g por día.</p></div>
-    <div class="stack"><div class="gq">5. Algo más (opcional)</div>
+    <div class="stack"><div class="gq">6. Reglas que querés seguir (opcional)</div>
+      <label class="f">Comer dentro de una ventana horaria<select id="gWindow">${[["","No"],["10","10 horas"],["12","12 horas"],["14","14 horas"]].map(([v,l])=>`<option value="${v}" ${String(x.rules.window||"")===v?"selected":""}>${l}</option>`).join("")}</select></label>
+      <div class="chips"><button class="chip" data-action="gRule" data-v="starchNight" aria-pressed="${!!x.rules.starchNight}">Feculentos de noche solo si hice actividad</button><button class="chip" data-action="gRule" data-v="skipBreakfast" aria-pressed="${!!x.rules.skipBreakfast}">Suelo no desayunar</button></div></div>
+    <div class="stack"><div class="gq">7. Qué más querés registrar (opcional)</div>
+      <div class="opts">${MODS.map(([k,l,d])=>`<button class="opt" data-action="gMod" data-v="${k}" aria-pressed="${!!x.mods[k]}"><b>${l}</b><span>${d}</span></button>`).join("")}</div></div>
+    <div class="stack"><div class="gq">8. Algo más (opcional)</div>
       <textarea id="gCtx" maxlength="2000" placeholder="Horarios, entrenamiento o lo que la lectura semanal deba tener en cuenta">${esc(x.ctx)}</textarea></div>
     <div class="row gate-foot"><button class="btn primary" data-action="gSave" ${ready?"":"disabled"}>${g.force?"Guardar perfil":"Guardar y empezar"}</button><span class="small muted" role="status">${esc(g.status || (ready ? "" : !g.consent ? "Falta aceptar el aviso." : !x.goal ? "Falta elegir qué buscás." : "Falta elegir cómo querés comer."))}</span></div>`);
 }
@@ -3733,6 +3774,7 @@ function readIntakeInputs(){
   if ($("#gConsent")) g.consent = $("#gConsent").checked;
   x.extra = (v("#gExtra") ?? x.extra) || ""; x.weight = v("#gWeight") ?? x.weight; x.meals = v("#gMeals") ?? x.meals;
   x.fish = v("#gFish") ?? x.fish; x.bed = v("#gBed") ?? x.bed; x.ctx = (v("#gCtx") ?? x.ctx) || "";
+  x.rules = {...(x.rules||{}), window: v("#gWindow") ?? x.rules?.window ?? ""};
 }
 async function saveIntake(){
   readIntakeInputs();
@@ -3815,6 +3857,9 @@ document.addEventListener("click", ev => {
     case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; closeGate(); persistProfile().catch(()=>showToast("No se pudo guardar. Si sos invitado, pedí permiso de edición.")); break;
     case "gPick": readIntakeInputs(); g.x[b.dataset.f] = b.dataset.v; if (b.dataset.f==="style" && b.dataset.v==="veg") g.x.fish = "0"; renderGate(); break;
     case "gExcl": { readIntakeInputs(); const k=b.dataset.v, e=g.x.excl; const i=e.indexOf(k); if (i>=0) e.splice(i,1); else e.push(k); renderGate(); break; }
+    case "gCond": { readIntakeInputs(); const k=b.dataset.v, e=g.x.cond; const i=e.indexOf(k); if (i>=0) e.splice(i,1); else { e.push(k); if (k==="digestivo") g.x.mods.sintomas = true; } renderGate(); break; }
+    case "gRule": { readIntakeInputs(); const k=b.dataset.v; g.x.rules[k] = !g.x.rules[k]; renderGate(); break; }
+    case "gMod": { readIntakeInputs(); const k=b.dataset.v; g.x.mods[k] = !g.x.mods[k]; renderGate(); break; }
     case "gSave": saveIntake(); break;
     case "fbKind": g.text = $("#fbText")?.value || ""; g.kind = b.dataset.k; renderGate(); break;
     case "fbSend": sendFeedback(); break;
@@ -3828,7 +3873,7 @@ document.addEventListener("keydown", e => { if (e.key==="Escape" && st.gate && !
 
 function applyNav(){
   const w = document.querySelector('.nav [data-tab="whoop"]'); if (!w) return;
-  const show = isOwner || Object.keys(whoop.nights||{}).length > 0;
+  const show = modOn("sintomas") || modOn("habitos") || (WEARABLES && Object.keys(whoop.nights||{}).length > 0);
   w.style.display = show ? "" : "none";
   if (!show && st.tab==="whoop") setTab("hoy");
 }
@@ -3867,7 +3912,7 @@ setTab("hoy");
       daysCol = profileRef.collection("days");
       daysCol.onSnapshot(s=>{ dayMeta = {}; s.docs.forEach(d=>{ dayMeta[d.id] = clone(d.data()); }); renderAll(); }, ()=>{});
       whoopRef = db.doc("data/users/"+uid+"/whoop");
-      whoopRef.onSnapshot(s=>{ if (s.exists){ whoop = clone(s.data()); if(!whoop.nights) whoop.nights={}; renderAll(); } applyNav(); }, ()=>{});
+      if (WEARABLES) whoopRef.onSnapshot(s=>{ if (s.exists){ whoop = clone(s.data()); if(!whoop.nights) whoop.nights={}; renderAll(); } applyNav(); }, ()=>{});
       mealsCol.onSnapshot(s=>{ meals = s.docs.map(d=>({id:d.id, ...clone(d.data())})); renderAll(); },
         err=>{ banner("Se perdió la conexión con el almacenamiento. Recargá la página."); });
     } else {
