@@ -1,0 +1,431 @@
+// QA: pure logic of Nutribalance, extracted from the published page
+const src=(()=>{const s=require('fs').readFileSync(require('path').join(__dirname,'../app/nutribalance.html'),'utf8');return s.slice(s.lastIndexOf('<script>')+8,s.lastIndexOf('</script>'));})();
+const cut=(a,b)=>src.slice(src.indexOf(a), b?src.indexOf(b):undefined).replace('let guide = clone(GUIDES.real);','let guide = clone(GUIDES.ft);');
+const code = cut('/* ---------- Config','/* ---------- State') ;
+const wh = cut('function parseCSV','function pearson') + cut('function pearson','function renderWhoop');
+let pass=0, fail=0; const ok=(c,msg)=>{ if(c) pass++; else { fail++; console.log('FAIL', msg); } };
+eval(code + wh + `
+var meals=[]; var whoop={nights:{}}; guide = clone(GUIDES.ft);
+const C=DEFAULT_CFG;
+// 1 meal scoring
+const good={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,fat_type:'animal'};
+ok(scoreMeal(good,C).score===100,'perfect meal = 100 got '+scoreMeal(good,C).score);
+ok(scoreMeal({...good,kcal:50},C).status==='neutral','<80 kcal neutral');
+ok(scoreMeal({...good,fiber_g:null},C).status==='incomplete','missing -> incomplete, never 0');
+ok(scoreMeal({...good,whole_pct:null,nova:null},C).status==='incomplete','no natural info -> incomplete');
+ok(scoreMeal({...good,whole_pct:null,nova:1},C).status==='scored','NOVA fallback');
+const upf=scoreMeal({...good,upf:true},C).parts[0].s; ok(upf===0.5,'UPF cap 0.5 got '+upf);
+const glu=scoreMeal({...good,gluten:true,flour:true},C).parts[0].s; ok(Math.abs(glu-0.6)<1e-9,'gluten+flour -0.4 got '+glu);
+const sd=scoreMeal({...good,gluten:true,flour:true,sourdough:true},C).parts[0].s; ok(sd===1,'sourdough exempt');
+ok(Math.abs(scoreMeal({...good,fat_type:'semillas',fried:true},C).parts[0].s-0.6)<1e-9,'seed oil fried -0.4');
+ok(Math.abs(scoreMeal({...good,fat_type:'oliva_cocida'},C).parts[0].s-0.9)<1e-9,'olive cooked -0.1');
+ok(scoreMeal({...good,fat_type:'oliva'},C).parts[0].s===1,'olive raw neutral');
+ok(scoreMeal({...good,alcohol_units:3},C).score===100,'alcohol never hits meal score');
+// 2 day scoring
+const D='2026-10-29';
+const m=(t,type,a)=>({date:D,time:t,type,attrs:a});
+let d=scoreDay([m('09:00','desayuno',good),m('13:30','almuerzo',good)],C);
+ok(d.score===100 && d.mods.length===0,'clean day 100');
+d=scoreDay([m('13:30','almuerzo',good),m('21:00','cena',{...good,alcohol_units:2})],C);
+ok(d.score===86,'alcohol 2u -14 got '+d.score);
+d=scoreDay([m('13:30','almuerzo',good),m('23:00','cena',good)],C);
+ok(d.mods.some(x=>x.label.startsWith('Última ingesta')),'late dinner flagged (bed 00:30, 3h)');
+d=scoreDay([m('08:00','desayuno',good),m('21:00','cena',good)],C);
+ok(d.mods.some(x=>x.label.startsWith('Ventana')),'13h window > 12h');
+d=scoreDay([m('09:00','desayuno',good),m('13:00','almuerzo',good),m('17:00','merienda',good),m('20:00','cena',good)],C);
+ok(d.mods.some(x=>/4 ingestas/.test(x.label)),'4 intakes flagged');
+d=scoreDay([m('20:30','cena',{...good,starch:true})],C);
+ok(d.mods.some(x=>x.label.startsWith('Feculentos')),'starch at dinner flagged');
+dayMeta[D]={trained:true}; d=scoreDay([m('20:30','cena',{...good,starch:true})],C);
+ok(!d.mods.some(x=>x.label.startsWith('Feculentos')),'activity disables starch rule'); dayMeta={};
+d=scoreDay([m('13:00','almuerzo',{...good,starch:true})],C);
+ok(!d.mods.some(x=>x.label.startsWith('Feculentos')),'starch at lunch ok');
+d=scoreDay([{date:D,type:'desayuno',skipped:true,attrs:{title:'Salteada'}}],C);
+ok(d.score===null && d.n===0,'skip-only day has no score');
+d=scoreDay([],C); ok(d.score===null,'empty day null, not 0');
+d=scoreDay([m('00:30','cena',good)],C); ok(d.last===24*60+30,'after-midnight intake counted as late');
+// 3 slots
+ok(clockSlot('08:00')==='desayuno' && clockSlot('12:00')==='almuerzo' && clockSlot('17:00')==='merienda' && clockSlot('21:00')==='cena' && clockSlot('01:00')==='cena','clock slots');
+meals=[{date:'2026-10-20',type:'desayuno'},{date:'2026-10-20',type:'almuerzo',skipped:true}];
+ok(guessSlot('2026-10-20')==='merienda','past day -> first open slot (skip counts as resolved)');
+ok(slotTime('almuerzo','2026-10-20')==='13:30','default slot time on past day');
+meals=[{date:'2026-10-20',type:'desayuno'},{date:'2026-10-20',type:'almuerzo',skipped:true},{date:'2026-10-20',type:'merienda'}];
+ok(!isComplete('2026-10-20'),'incomplete with cena open');
+meals.push({date:'2026-10-20',type:'cena',skipped:true}); ok(isComplete('2026-10-20'),'complete with skips');
+// 4 config
+ok(mergeCfg({weights:{nova:20,gl:30}}).weights.natural===30 && mergeCfg({weights:{nova:20}}).weights.nova===undefined,'mergeCfg drops legacy keys');
+ok(cfgVersion(C)===cfgVersion(clone(C)),'version stable');
+// 5 whoop
+const csv='Cycle start time,Recovery score %,Resting heart rate (bpm),Heart rate variability (ms),Sleep onset,Asleep duration (min),Nap\\n2026-08-22 00:45:12,61,67,28,2026-08-22 00:45:12,411,false\\n2026-08-22 23:30:00,70,62,33,2026-08-22 23:30:00,450,false\\n2026-08-23 15:00:00,,,,2026-08-23 15:00:00,30,true\\n';
+ok(importWhoopText(csv)===2,'whoop rows (nap skipped)');
+ok(whoop.nights['2026-08-21'].rec===61 && whoop.nights['2026-08-22'].hrv===33,'night mapped to previous food day');
+`);
+console.log(pass+" passed, "+fail+" failed");
+// portions
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Portions','/* ---------- Insights') + `
+var meals=[];
+const it=(name,kcal,p,whole,fatItem)=>({name,whole,fatItem,size:"M",grams:100,n:{kcal,protein_g:p,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,glycemic_load:0}});
+const a={items:[it('bife',500,60,true,false),it('pure',200,4,true,false),it('manteca',100,0,false,true),it('pan',150,5,false,false)]};
+applyPortions(a); ok(a.kcal===950 && a.whole_pct===82,'portion totals '+a.kcal+' '+a.whole_pct);
+a.items[0].size='L'; applyPortions(a); ok(a.kcal===1200 && a.protein_g===99,'L scales x1.5 '+a.kcal+' '+a.protein_g);
+a.items[3].size='S'; applyPortions(a); ok(Math.abs(a.kcal-1140)<0.01,'S scales x0.6');
+ok(!portionable({items:[{name:'x',n:{kcal:null}}]}),'no per-item data -> not portionable');
+meals=[{updatedAt:1,attrs:{items:[{name:'Bife',size:'L'}]}}];
+const b={items:[it('bife',500,60,true,false)]}; rememberSizes(b); ok(b.items[0].size==='L' && b.kcal===750,'remembers last size');
+`);
+console.log(pass+" passed, "+fail+" failed (with portions)");
+// refining questions
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Refining','/* ---------- Insights') + `
+var meals=[];
+const qs=normQuestions([{q:"¿Cómo estaban hechas?",options:[{label:"Fritas en girasol",default:true,patch:{}},{label:"Al horno",patch:{fried:false,fat_type:"ninguna",kcal_delta:-150,fat_delta:-15,bogus:1}}]},{q:"x",options:[{label:"solo una"}]}]);
+ok(qs.length===1 && qs[0].options[1].patch.bogus===undefined && qs[0].options[1].patch.fat_type==="ninguna",'questions sanitized');
+const d={attrs:{title:"Milanesas",kcal:800,fat_g:40,fried:true,fat_type:"semillas",protein_g:50,fiber_g:3,glycemic_load:15,whole_pct:60,questions:qs,items:[]}};
+initRefine(d); ok(d.attrs.fried===true && d.attrs.kcal===800,'default answer keeps estimate');
+d.answers[0]=1; recompute(d); ok(d.attrs.fried===false && d.attrs.fat_type==="ninguna" && d.attrs.kcal===650 && d.attrs.fat_g===25,'answer applies patch '+d.attrs.kcal);
+ok(scoreMeal(d.attrs,DEFAULT_CFG).score > scoreMeal(d.base,DEFAULT_CFG).score,'baked scores higher than fried');
+d.answers[0]=0; recompute(d); ok(d.attrs.kcal===800 && d.attrs.fat_type==="semillas",'switching back restores base');
+`);
+console.log(pass+" passed, "+fail+" failed (with questions)");
+// activity from whoop workouts
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function parseCSV','function pearson') + `
+var meals=[]; var whoop={nights:{}};
+const wcsv='Cycle start time,Workout start time,Workout end time,Duration (min),Activity name,Activity Strain\\n2026-11-01 00:30:00,2026-11-01 18:05:00,2026-11-01 19:20:00,75,Tennis,12.4\\n2026-11-01 00:30:00,2026-11-01 08:00:00,2026-11-01 08:10:00,10,Walking,2.1\\n';
+ok(importWhoopText(wcsv)===2 && whoop.workouts['2026-11-01'].length===2,'workouts imported by date');
+ok(importWhoopText(wcsv)===2 && whoop.workouts['2026-11-01'].length===2,'reimport does not duplicate');
+let act=activityFor('2026-11-01'); ok(act.active && act.source==='whoop' && act.workouts.length===1,'whoop qualifies tennis, ignores 10-min walk');
+dayMeta['2026-11-01']={trained:false}; act=activityFor('2026-11-01'); ok(!act.active && act.source==='manual','manual override wins');
+dayMeta['2026-11-01']={trained:null}; ok(activityFor('2026-11-01').source==='whoop','null override returns to whoop');
+const D='2026-11-01'; const g={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,starch:true};
+ok(!scoreDay([{date:D,time:'21:00',type:'cena',attrs:g}],DEFAULT_CFG).mods.some(x=>x.label.startsWith('Feculentos')),'whoop workout disables starch-dinner rule');
+ok(activityFor('2026-10-01').source==='none','no data -> none');
+`);
+console.log(pass+" passed, "+fail+" failed (with activity)");
+// density scoring for small snacks
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const fruit={kcal:130,protein_g:1,fiber_g:5.5,fat_g:0.5,glycemic_load:7,whole_pct:100,fat_type:'ninguna'};
+const sf=scoreMeal(fruit,DEFAULT_CFG).score; ok(sf>=90,'whole fruit scores high (v2): '+sf);
+const snack={kcal:330,protein_g:20,fiber_g:5.5,fat_g:14,glycemic_load:7,whole_pct:100,fat_type:'ninguna'};
+ok(scoreMeal(snack,DEFAULT_CFG).score>sf,'fruit + yogurt/egg scores higher than fruit alone');
+`);
+console.log(pass+" passed, "+fail+" failed (with density)");
+// body: exposures & stats
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Body','/* ---------- Refining') + `
+var meals=[]; var cfg=DEFAULT_CFG;
+const mk=(id,text,attrs,feel,sx,time)=>({id,date:'2026-11-0'+(1+id%3),time:time||'13:30',text,attrs:{title:text,...attrs},reaction:feel?{feel,sx:sx||[]}:null});
+ok(mealExposures(mk(1,'Pizza con muzzarella',{gluten:true,flour:true})).has('lacteos'),'keyword lacteos');
+ok(mealExposures(mk(1,'Tostada de masa madre',{gluten:true,flour:true,sourdough:true})).has('masa_madre') && !mealExposures(mk(1,'x',{gluten:true,sourdough:true})).has('gluten'),'sourdough separated from gluten');
+ok(mealExposures(mk(1,'Riñones y chinchulines',{})).has('achuras'),'achuras keyword');
+ok(mealExposures(mk(1,'Cena',{},null,null,'23:30')).has('tarde'),'late meal exposure');
+ok(Math.abs(fisherGreater(5,0,0,5)-0.003968)<1e-4,'fisher exact 5/0 vs 0/5');
+ok(fisherGreater(1,4,4,1)>0.9,'fisher reverse direction ~1');
+meals=[];
+for(let i=0;i<6;i++) meals.push(mk(i,'Pizza con queso',{gluten:true,flour:true},'heavy',['hinchazon']));
+for(let i=0;i<6;i++) meals.push(mk(10+i,'Pollo con ensalada',{},'light'));
+const es=exposureStats(); const g=es.rows.find(r=>r.k==='gluten');
+ok(es.rated===12 && g.a===6 && g.nU===6 && g.level==='fuerte','gluten flagged strong '+g.level+' p='+g.p.toFixed(4));
+ok(foodStats().find(f=>f.n==='pizza con queso').bad===6,'per-food stats');
+ok(dayDigest({hinchazon:2,gases:1,pesadez:0,acidez:3})===6 && dayDigest(null)===null,'day digest');
+`);
+console.log(pass+" passed, "+fail+" failed (with body)");
+// alcohol detection
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Body','/* ---------- Refining') + cut('function parseCSV','function pearson') + `
+var meals=[]; var cfg=DEFAULT_CFG; var whoop={nights:{}};
+const m1={id:'x',date:'2026-11-01',time:'21:00',text:'Asado con 3 copas de vino',attrs:{title:'Asado'}};
+ok(mealExposures(m1).has('alcohol'),'vino detected without alcohol_units');
+ok(mealExposures({text:'Sushi, whisky',attrs:{}}).has('alcohol') && mealExposures({text:'Una birra',attrs:{}}).has('alcohol') && mealExposures({text:'Fernet con coca',attrs:{}}).has('alcohol'),'whisky/birra/fernet');
+ok(!mealExposures({text:'Vinagre y vinagreta, pollo',attrs:{}}).has('alcohol'),'vinagre is not wine');
+const jcsv='Hora de inicio del ciclo,Hora de finalización del ciclo,Zona horaria del ciclo,Texto de la pregunta,"Respondió ""Sí""",Notas\\n2026-11-02 00:17:27,,UTC-03:00,¿Tomas bebidas alcohólicas?,true,\\n2026-11-02 00:17:27,,UTC-03:00,¿Desayunaste?,false,\\n2026-10-30 23:40:00,,UTC-03:00,¿Tomas bebidas alcohólicas?,false,\\n';
+ok(importWhoopText(jcsv)===2 && whoop.journal['2026-11-01'].alcohol===true && whoop.journal['2026-10-30'].alcohol===false,'journal alcohol imported to food day');
+`);
+console.log(pass+" passed, "+fail+" failed (with alcohol)");
+// habits
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const D='2026-11-04'; const g={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,caffeine:1};
+dayMeta={}; dayMeta[D]={habits:{mate:2,cafe:1}};
+let r=scoreDay([{date:D,time:'13:00',type:'almuerzo',attrs:g}],DEFAULT_CFG);
+ok(r.totals.caffeine===3 && r.mods.some(x=>/Cafeína 3/.test(x.label)),'habits override caffeine (2 termos + 1 café)');
+dayMeta[D]={habits:{agua:2}}; r=scoreDay([{date:D,time:'13:00',type:'almuerzo',attrs:g}],DEFAULT_CFG);
+ok(r.totals.caffeine===1,'no mate/cafe in habits keeps meal caffeine');
+dayMeta={};
+`);
+console.log(pass+" passed, "+fail+" failed (with habits)");
+// fast entry
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Body','/* ---------- Refining') + `
+var meals=[]; var cfg=DEFAULT_CFG; var supps=""; var saveDay=()=>{};
+const x=normExtras({reaction:{feel:"heavy",sx:["gases","nope"]},habits:{mate:2,cafe:"1",agua:0,sup:["creatina","Unobtainium"]}});
+ok(x.reaction.feel==="heavy" && x.reaction.sx.join()==="gases" && x.habits.mate===2 && x.habits.cafe===1 && x.habits.sup.join()==="Creatina",'extras normalized to vocab');
+ok(normExtras({reaction:{feel:null,sx:[]},habits:{mate:0,cafe:0,agua:0,sup:[]}}).reaction===null && normExtras({}).habits===null,'empty extras -> nothing');
+dayMeta={'2026-11-05':{habits:{mate:1,sup:["Omega-3"]}}};
+const m={id:'z',date:'2026-11-05',attrs:{}}; applyExtras(m,x);
+ok(m.reaction.feel==="heavy" && dayMeta['2026-11-05'].habits.mate===3 && dayMeta['2026-11-05'].habits.sup.length===2,'extras applied: reaction + habits added');
+meals=[{date:'2026-11-05',time:'13:30',type:'almuerzo',attrs:{}}];
+ok(slotState('2026-11-05').desayuno==="fast",'first meal after 12 -> auto fast');
+meals=[{date:'2026-11-05',time:'10:30',type:'almuerzo',attrs:{}}];
+ok(slotState('2026-11-05').desayuno==="open",'meal before 12 -> not fast');
+meals=[{date:'2026-11-05',time:'13:30',type:'almuerzo',attrs:{}},{date:'2026-11-05',type:'merienda',skipped:true},{date:'2026-11-05',time:'21:00',type:'cena',attrs:{}}];
+ok(isComplete('2026-11-05'),'fast counts toward complete day');
+ok(dayDigest({panza:2})===8 && dayDigest({panza:2,gases:1})===1,'panza general vs detail');
+dayMeta={};
+`);
+console.log(pass+" passed, "+fail+" failed (with fast entry)");
+
+// scoring v2 calibration
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const C=DEFAULT_CFG; const it=(name,kcal,extra)=>({name,n:{kcal},...(extra||{})});
+const sand={kcal:265,protein_g:20,fiber_g:6,fat_g:8,glycemic_load:12,upf:true,items:[{name:'pan integral'},{name:'jamón cocido'},{name:'queso port salut light'}]};
+const asado={kcal:1039,protein_g:95,fiber_g:5,fat_g:65,glycemic_load:14,items:[it('Tira de asado',420),it('Vacío',330),it('Zanahoria',25),it('Tomate',18),it('Huevo',72),it('Papas',120),it('Aceite de oliva',90,{fatItem:true})]};
+ok(scoreMeal(sand,C).score < scoreMeal(asado,C).score - 20,'sandwich (fiambre+pan) well below asado: '+scoreMeal(sand,C).score+' vs '+scoreMeal(asado,C).score);
+ok(scoreMeal({kcal:355,protein_g:6,fiber_g:2,fat_g:17,glycemic_load:30,items:[it('Medialuna de grasa',355)]},C).score<=25,'medialunas low (not a fat item)');
+ok(scoreMeal({kcal:283,protein_g:12,fiber_g:3,fat_g:7,glycemic_load:21,items:[it('Pan de masa madre',208),it('Queso crema light',75)]},C).score>=80,'sourdough + cream cheese ~8/10');
+const q=scoreMeal({kcal:600,protein_g:60,fiber_g:10,fat_g:20,glycemic_load:5,items:[it('Pollo',300),it('Aceite de girasol para cocinar',300,{fatItem:true})]},C);
+ok(q.capped && q.score<=Math.round(100*q.quality)+1,'quality caps score when ingredients are poor');
+ok(itemWeight({name:'Chocolate 85% cacao'},{},C.meal)===1 && itemWeight({name:'Chocolate 74% cacao'},{},C.meal)===0.8,'chocolate by cacao %');
+ok(itemWeight({name:'Café'},{},C.meal)===1,'neutral item ok');
+const L=[{date:'2026-11-02',time:'14:45',type:'merienda',attrs:{kcal:200,protein_g:3,fiber_g:3,fat_g:13,glycemic_load:8,items:[]}},{date:'2026-11-02',time:'15:11',type:'almuerzo',attrs:{kcal:900,protein_g:60,fiber_g:9,fat_g:40,glycemic_load:10,items:[]}}];
+ok(scoreDay(L,C).totals.intakes===1,'dessert within 60 min is the same intake');
+`);
+console.log(pass+" passed, "+fail+" failed (with v2)");
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const C=DEFAULT_CFG; const it=(name,kcal)=>({name,n:{kcal}});
+const ris=scoreMeal({kcal:883,protein_g:45,fiber_g:5,fat_g:42,glycemic_load:42,items:[it('Salmón',312),it('Arroz arborio',255),it('Hongos',22),it('Queso parmesano',60)]},C);
+ok(ris.score<=60 && ris.cappedBy==='glucosa','high-GL meal capped by glucose: '+ris.score);
+ok(scoreMeal({kcal:120,protein_g:2,fiber_g:3,fat_g:0,glycemic_load:13,items:[it('Banana',120)]},C).score>=85,'small fruit not glucose-capped');
+`);
+console.log(pass+" passed, "+fail+" failed (glucose gate)");
+// fat corrections recalc
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Portions','/* ---------- Insights') + cut('/* fat corrections','/* ---------- Refining') + `
+var meals=[]; var FIELDS=[]; var renderPortions=()=>{};
+const C=DEFAULT_CFG;
+const mk=()=>({kcal:700,protein_g:60,carbs_g:0,fiber_g:2,sugar_g:0,fat_g:40,glycemic_load:5,fat_type:'semillas',fried:true,items:[
+  {name:'Pechuga de pollo',size:'M',n:{kcal:400,protein_g:60,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:10,glycemic_load:0}},
+  {name:'Papas fritas',size:'M',n:{kcal:200,protein_g:0,carbs_g:30,fiber_g:2,sugar_g:0,fat_g:10,glycemic_load:5}},
+  {name:'Aceite de girasol para freír',fatItem:true,size:'M',n:{kcal:100,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:11,glycemic_load:0}}]});
+const before=scoreMeal(mk(),C).score;
+const d={attrs:mk()}; d.attrs.fat_type='ninguna'; d.attrs.fatEdited=true; d.attrs.fried=false; d.attrs.friedEdited=true; editFat(d);
+const after=scoreMeal(d.attrs,C).score;
+ok(after>before+15 && d.attrs.kcal===600 && d.attrs.items[2].off,'"al horno" correction recalculates: '+before+' -> '+after+', kcal '+d.attrs.kcal);
+const d2={attrs:mk()}; d2.attrs.fat_type='animal'; d2.attrs.fatEdited=true; editFat(d2);
+ok(scoreMeal(d2.attrs,C).score>before && d2.attrs.kcal===700,'switch to manteca keeps kcal, improves quality');
+const legacy=mk(); legacy.fat_type='oliva';
+ok(scoreMeal(legacy,C).score>before,'legacy edit (meal fat changed, items not) is honored');
+`);
+console.log(pass+" passed, "+fail+" failed (fat edits)");
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const C=DEFAULT_CFG; const it=(name,kcal,x)=>({name,n:{kcal},...(x||{})});
+const base={kcal:601,protein_g:45,fiber_g:3,fat_g:25,glycemic_load:8,fat_type:'semillas',items:[it('Milanesa de pollo empanada',330),it('Mozzarella',120),it('Lechuga',12),it('Aceite de fritura (girasol)',108,{fatItem:true})]};
+const fried=scoreMeal({...base,fried:true},C).score, baked=scoreMeal({...base,fried:false,kcal:511,fat_g:15},C).score;
+ok(baked>fried+5,'"al horno" answer (fried:false, fat_type unchanged) drops frying oil: '+fried+' -> '+baked);
+`);
+console.log(pass+" passed, "+fail+" failed (al horno)");
+// component corrections: remove / restore / swap fat / replace / add
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','function normalize') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var meals=[]; var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{};
+const C=DEFAULT_CFG;
+const N=(kcal,o)=>({kcal,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,glycemic_load:0,...(o||{})});
+const mk=(withF)=>{ const a={title:'Bife con pan',kcal:900,protein_g:60,carbs_g:45,fiber_g:3,sugar_g:2,fat_g:30,glycemic_load:22,fat_type:'semillas',fried:false,gluten:true,flour:true,starch:true,upf:false,sourdough:false,fish:false,alcohol_units:1.4,plants:['lechuga','tomate'],tags:['carne_roja'],items:[
+  {name:'Bife de chorizo',whole:true,size:'M',n:N(450,{protein_g:55,fat_g:20})},
+  {name:'Pan francés',whole:false,size:'M',n:N(200,{carbs_g:40,glycemic_load:20,protein_g:5})},
+  {name:'Ensalada de lechuga y tomate',whole:true,size:'M',n:N(30,{fiber_g:3,carbs_g:5,glycemic_load:2})},
+  {name:'Aceite de girasol',fatItem:true,whole:false,size:'M',n:N(90,{fat_g:10})},
+  {name:'Copa de vino tinto',whole:false,size:'M',n:N(130,{})}]};
+  if (withF){ const F=[[],['gluten','harina','feculento'],[],[],[]]; a.items.forEach((i,k)=>{ i.f=F[k]; i.alc=k===4?1.4:0; }); }
+  return a; };
+const run=(a,fn)=>{ const d={attrs:a}; st.sheet={draft:d}; fn(); return d.attrs; };
+// legacy meal (no per-item flags)
+let a0=mk(false), s0=scoreMeal(a0,C).score;
+let a=run(mk(false),()=>removeItem(1));
+ok(!a.gluten && !a.flour && !a.starch && a.kcal===700,'legacy: removing the bread clears gluten/flour/starch and kcal');
+ok(scoreMeal(a,C).quality>scoreMeal(a0,C).quality,'legacy: quality goes up after removing bread');
+a=run(mk(false),()=>{ removeItem(1); restoreItem(1); });
+ok(a.gluten && a.flour && a.starch && a.kcal===900 && !a.items[1].removed,'restore brings bread and its flags back');
+a=run(mk(false),()=>removeItem(4));
+ok(a.alcohol_units===0,'legacy: removing the wine clears alcohol');
+// per-item flags
+a=run(mk(true),()=>removeItem(1));
+ok(!a.gluten && !a.flour && !a.starch && a.alcohol_units===1.4,'flags: meal = what is left');
+a=run(mk(true),()=>removeItem(2));
+ok(!a.plants.includes('lechuga') && !a.plants.includes('tomate'),'removing the salad drops its plants');
+// fat
+a=run(mk(true),()=>swapFat(3,'animal'));
+ok(a.fat_type==='animal' && a.items[3].ft==='animal' && a.items[3].was==='Aceite de girasol' && itemWeight(a.items[3],a,C.meal)===1,'fat swap to manteca/ghee: '+a.fat_type);
+ok(scoreMeal(a,C).score>scoreMeal(mk(true),C).score,'fat swap improves score');
+a=run(mk(true),()=>removeItem(3));
+ok(a.fat_type==='ninguna' && a.kcal===810,'removing the only fat -> no added fat');
+a=run(mk(true),()=>{ removeItem(3); restoreItem(3); });
+ok(a.fat_type==='semillas' && a.kcal===900,'restoring the fat brings seed oil back');
+// replace / add (as replaceItem does after the estimate)
+a=run(mk(true),()=>{ const d=st.sheet.draft; const n=normItem({name:'Papa al horno',kcal:150,carbs_g:33,gl:12,f:['feculento','bogus'],alc:0,q:'ok'}); n.was='Pan francés';
+  editItems(d,x=>{ const o=x.items[1]; x.items[1]=clone(n); return {removed:[o],added:[x.items[1]]}; }); });
+ok(!a.gluten && a.starch && a.kcal===850 && a.items[1].f.join()==='feculento','replace bread with potato: no gluten, still starch, kcal '+a.kcal);
+a=run(mk(false),()=>{ const d=st.sheet.draft; const n=normItem({name:'Salmón',kcal:200,protein_g:25,f:['pescado'],alc:0}); n.plants=[];
+  editItems(d,x=>{ const c=clone(n); x.items.push(c); return {added:[c]}; }); });
+ok(a.fish && a.kcal===1100,'add salmon (legacy meal): fish flag + kcal');
+// with refining questions: removal survives re-applying answers
+a=(()=>{ const d={attrs:mk(true)}; d.attrs.questions=[{q:'¿Cómo?',options:[{label:'Así',def:true,patch:{}},{label:'Sin aceite',patch:{fat_type:'ninguna'}}]}]; initRefine(d); st.sheet={draft:d}; removeItem(1); d.answers=[0]; recompute(d); return d.attrs; })();
+ok(a.items[1].removed && !a.gluten && a.kcal===700,'removal survives answers recompute');
+ok(mealTags({text:'bife con pan y queso',attrs:{title:'Bife',items:[{name:'Bife'},{name:'Queso',removed:true}]}}).has('lacteos')===false,'removed cheese no longer counts as dairy');
+`);
+console.log(pass+" passed, "+fail+" failed (item corrections)");
+// saved foods ("Mis comidas")
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function blankAttrs','function openSheet') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var meals=[]; var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{}; var foods=[];
+const C=DEFAULT_CFG;
+const N=(kcal,o)=>({kcal,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,glycemic_load:0,...(o||{})});
+const recipe={title:'Snickers caseros',fat_type:'ninguna',plants:['dátil','almendra'],tags:[],alcohol_units:0,caffeine:0,items:[
+  {name:'Dátiles',whole:true,q:'ok',size:'M',grams:200,f:['azucar'].slice(1),n:N(560,{carbs_g:150,fiber_g:16,sugar_g:126,glycemic_load:60,protein_g:4})},
+  {name:'Pasta de almendras',whole:true,q:'ok',size:'M',grams:100,f:[],n:N(600,{protein_g:21,fat_g:50,fiber_g:12,carbs_g:20,glycemic_load:2})},
+  {name:'Chocolate 80% cacao',whole:false,size:'M',grams:150,f:[],n:N(870,{fat_g:66,protein_g:12,fiber_g:15,carbs_g:45,sugar_g:25,glycemic_load:8})}]};
+const food=foodFromDraft(recipe,{name:'Snickers caseros',unit:'barrita',yield:10,aliases:'snickers saludables, barritas'});
+ok(Math.abs(food.n.kcal-203)<0.6 && food.parts.length===3 && food.aliases.length===2,'recipe -> per-unit food: '+food.n.kcal+' kcal');
+foods=[food];
+const one=attrsFromPicks([{food,units:1}]), two=attrsFromPicks([{food,units:2}]);
+ok(Math.abs(two.kcal-2*one.kcal)<0.2 && two.items[0].qty==='2 barritas','units scale nutrients: '+one.kcal+' / '+two.kcal);
+const w=itemWeight(one.items[0],one,C.meal), plain=itemWeight({name:'Snickers saludable casero'},{},C.meal);
+ok(w>0.9 && plain===C.meal.limitW,'saved recipe judged by its ingredients ('+w.toFixed(2)+'), not by the word snickers ('+plain+')');
+const e1=scoreMeal(one,C); ok(e1.status==='scored' && (e1.flagged||[]).some(x=>/chocolate/i.test(x.name)),'flag names the ingredient: '+JSON.stringify((e1.flagged||[]).map(x=>x.name)));
+ok(one.whole_pct>=50 && one.whole_pct<=60,'whole % from ingredients: '+one.whole_pct);
+const est={title:'Merienda',items:[{name:'Mate',kcal:0},{name:'Snickers caseros',lib:food.id,units:2}],kcal:0};
+const a=normalize(est); resolveLib(a);
+ok(a.items.length===2 && a.items[1].lib===food.id && a.items[1].units===2 && Math.abs(a.kcal-2*food.n.kcal)<0.2,'Claude lib reference swapped for stored recipe: kcal '+a.kcal);
+const back=foodFromDraft(attrsFromFood(food),{name:food.name,unit:food.unit,yield:food.yield});
+ok(Math.abs(back.n.kcal-food.n.kcal)<0.6 && back.parts.length===3,'edit round-trip keeps the recipe');
+const d={attrs:clone(two)}; st.sheet={draft:d};
+editItems(d,x=>{ x.items[0].units=3; return {}; });
+ok(Math.abs(d.attrs.kcal-3*food.n.kcal)<0.3,'unit stepper rescales: '+d.attrs.kcal);
+const mixed=attrsFromPicks([{food,units:1}]); const m2={...normalize({title:'x',items:[{name:'Pollo grillé',kcal:300,protein_g:50,f:[]}],kcal:300,protein_g:50,fiber_g:0,fat_g:6,glycemic_load:0})};
+addFoodsToAttrs(m2,[{food,units:1}]); ok(Math.abs(m2.kcal-(300+food.n.kcal))<0.6 && m2.plants.includes('dátil'),'picks added on top of an estimated meal');
+`);
+console.log(pass+" passed, "+fail+" failed (saved foods)");
+eval(cut('/* ---------- Config','/* ---------- State') + `
+ok(itemWeight({name:'Chocolate 80% cacao',q:'limit'},{},DEFAULT_CFG.meal)===0.8,'cacao % beats the estimate label');
+`);
+console.log(pass+" passed, "+fail+" failed (cacao)");
+// avoid cap: good food doesn't wash out something to avoid
+eval(cut('/* ---------- Config','/* ---------- State') + `
+const C=DEFAULT_CFG; const it=(name,kcal,x)=>({name,n:{kcal},...(x||{})});
+const mc={kcal:869,protein_g:62,fiber_g:3,fat_g:47,glycemic_load:25,upf:true,items:[it('Bife de chorizo',500,{q:'ok'}),it('Papel de arroz',66,{q:'ok'}),it('Hamburguesa con queso McDonald\\'s',303,{q:'avoid'})]};
+const e=scoreMeal(mc,C); ok(e.score<=45 && e.cappedBy==='evitar','burger + steak capped by avoid share: '+e.score);
+const trucha={kcal:622,protein_g:46,fiber_g:6,fat_g:18,glycemic_load:40,items:[it('Trucha',214,{q:'ok'}),it('Arroz pilaf',195,{q:'ok'}),it('Tomate',27,{q:'ok'}),it('Dátiles y almendras',170,{q:'ok'})]};
+ok(scoreMeal(trucha,C).score>e.score+10,'trout with rice ranks above steak + burger: '+scoreMeal(trucha,C).score);
+ok(scoreMeal({...mc,items:[it('Bife',800,{q:'ok'}),it('Aderezo industrial',60,{q:'avoid'})]},C).cappedBy!=='evitar','a 7% trace of something to avoid does not trigger the cap');
+`);
+console.log(pass+" passed, "+fail+" failed (avoid cap)");
+// portions in grams + discretionary serves
+eval(cut('/* ---------- Config','/* ---------- State') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function normItem','const ERR') + `
+var meals=[]; var foods=[];
+const C=DEFAULT_CFG;
+const lays=n=>({kcal:160*n/30,protein_g:2*n/30,fiber_g:1*n/30,fat_g:10*n/30,glycemic_load:11*n/30,upf:true,items:[{name:"Papas fritas Lay's",q:'avoid',grams:30,pg:n,size:'M',n:{kcal:160,protein_g:2,carbs_g:15,fiber_g:1,sugar_g:0,fat_g:10,glycemic_load:11}}]});
+ok(itemF({grams:30,pg:150})===5,'grams drive the factor');
+ok(discServes(lays(30),C.meal)===1.1 && discServes(lays(150),C.meal)===5.6,'handful 1.1 serves vs bag 5.6: '+discServes(lays(30),C.meal)+' / '+discServes(lays(150),C.meal));
+const D='2026-11-24'; const m=a=>({date:D,time:'17:00',type:'merienda',attrs:a});
+const good={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,fat_type:'animal'};
+const d1=scoreDay([m(good),{...m(lays(30)),time:'13:00'}],C), d2=scoreDay([m(good),{...m(lays(150)),time:'13:00'}],C);
+ok(!d1.mods.some(x=>/Fuera de tu guía/.test(x.label)) || d1.mods.find(x=>/Fuera/.test(x.label)).pts>-1,'handful within ~budget');
+ok(d2.mods.some(x=>/Fuera de tu guía: 5.6/.test(x.label) && x.pts===-18),'bag: 4.6 serves over budget -> -18: '+JSON.stringify(d2.mods));
+ok(d2.score < d1.score - 15,'the bag costs the day clearly more than the handful: '+d1.score+' vs '+d2.score);
+const it=normItem({name:'Pan',grams:80,kcal:200,portions:[{label:'pancito',g:40},{label:'pan de sándwich',g:80},{label:'pan grande',g:150},{label:'',g:3}]});
+ok(it.portions.length===3 && it.portions[2].g===150,'portion presets sanitized');
+const sand={kcal:0,items:[{name:'Jamón crudo',q:'ok',grams:40,size:'M',n:{kcal:100,protein_g:12,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:6,glycemic_load:0}},{...it,q:'limit'}]};
+const small=clone(sand); small.items[1].pg=40; applyPortions(small); const big=clone(sand); big.items[1].pg=150; applyPortions(big);
+ok(big.kcal-small.kcal>250 && scoreMeal({...big,protein_g:big.protein_g||12,fiber_g:2,fat_g:8,glycemic_load:30},C).quality < scoreMeal({...small,protein_g:12,fiber_g:2,fat_g:8,glycemic_load:12},C).quality,'giant bread lowers quality vs pancito');
+`);
+console.log(pass+" passed, "+fail+" failed (portions + serves)");
+// cocina: pantry matching, categories, recipe parsing, improvements
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function blankAttrs','function openSheet') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var meals=[]; var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{}; var foods=[]; var dietAvoid=''; var storeOk=false;
+` + cut('/* ---------- Cocina','/* ---------- Whoop') + `
+const C=DEFAULT_CFG;
+pantry={items:[{n:'Aceite de oliva',tier:'siempre'},{n:'Huevos',tier:'siempre'},{n:'Salmón',tier:'seguido'},{n:'Trucha',tier:'aveces'}],today:['Trucha']};
+const usual=pantryList('usual'), today=pantryList('today');
+ok(pantryHas('Aceite de oliva para cocinar',usual) && pantryHas('Huevos fritos',usual) && pantryHas('Sal',usual) && !pantryHas('Pan francés',usual),'pantry matching');
+ok(today.includes('Trucha') && !today.includes('Salmón') && usual.includes('Salmón') && usual.includes('Trucha'),'today = marked + always; usual = always + often (+ marked)');
+ok(catOf('Salmón rosado')==='Carnes y pescados' && catOf('Kale')==='Verduras' && catOf('Aceite de coco')==='Almacén' && catOf('Yogur natural')==='Huevos y lácteos' && catOf('Frambuesas')==='Frutas','categories');
+const IT=(name,kcal,o)=>({name,grams:100,unit:'g',kcal,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,gl:0,f:[],alc:0,q:'ok',...(o||{})});
+const a=attrsFromItems([IT('Pollo',300,{protein_g:50}),IT('Pan francés',250,{q:'limit',f:['gluten','harina','feculento'],carbs_g:50,gl:35}),IT('Aceite de girasol',90,{added_fat:true,fat_type:'semillas',q:'avoid'})],'Sándwich de pollo',['lechuga']);
+ok(a.items.length===3 && a.gluten && a.starch && a.fat_type==='semillas' && a.kcal===640,'recipe items -> attrs with flags from items');
+const before=scoreMeal(a,C).score;
+const b=applyChanges(a,[{type:'replace',target:1,item:IT('Papa al horno',150,{f:['feculento'],carbs_g:33,gl:15})},{type:'replace',target:2,item:IT('Ghee',90,{added_fat:true,fat_type:'animal'})}]);
+const after=scoreMeal(b,C).score;
+ok(!b.gluten && b.fat_type==='animal' && after>before+10 && b.items[1].was==='Pan francés','improvement applied and scored by the app: '+before+' -> '+after);
+const c=applyChanges(a,[{type:'portion',target:1,g:50},{type:'remove',target:2},{type:'bogus'},{type:'replace',target:9,item:IT('x',1)}]);
+ok(c.items[2].removed && c.items[1].pg===50 && c.kcal===425,'portion/remove ops, invalid ops ignored: '+c.kcal);
+const f=foodFromDraft(a,{name:'Sándwich',yield:2,instructions:'1. Tostar el pan\\n2) Armar',source:'Spillt'});
+ok(f.kind==='recipe' && f.instructions.join('|')==='Tostar el pan|Armar' && f.source==='Spillt' && Math.abs(f.n.kcal-320)<0.6,'recipe metadata + per-serving');
+ok(isRecipe(f) && !isRecipe({parts:[]}),'recipe detection');
+shop={items:[]}; ok(addToShop([{name:'Kale'},{name:'kale'},{name:'Salmón',src:'Idea'}])===2 && shop.items[1].cat==='Carnes y pescados','shopping dedup + category');
+`);
+console.log(pass+" passed, "+fail+" failed (cocina)");
+// selector: catalog from history, per-unit portions
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function blankAttrs','function openSheet') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{}; var foods=[]; var dietAvoid=''; var storeOk=false;
+function mealType(m){ return m.type; }
+` + cut('/* ---------- Cocina','/* ---------- Whoop') + cut('/* ---------- Selector','/* ---------- Mis comidas: picker') + `
+const C=DEFAULT_CFG;
+ok(cleanName('2 copas de vino tinto')==='vino tinto' && cleanName('Pan para tostaditas (2 unidades)')==='Pan para tostaditas' && cleanName('3 huevos')==='huevos' && cleanName('Una copa de vino')==='vino','names without quantities');
+const N=(kcal,o)=>({kcal,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,glycemic_load:0,...(o||{})});
+var meals=[
+ {type:'cena',updatedAt:1,attrs:{fat_type:'animal',plants:['lechuga'],items:[{name:'Bife de chorizo',grams:300,q:'ok',n:N(690,{protein_g:75})},{name:'2 copas de vino tinto',grams:300,q:'limit',n:N(250)},{name:'Ensalada de lechuga',grams:100,q:'ok',n:N(20)},{name:'Manteca',fatItem:true,grams:10,n:N(72)}]}},
+ {type:'cena',updatedAt:2,attrs:{fat_type:'oliva',plants:[],items:[{name:'Bife de chorizo',grams:250,pg:250,q:'ok',n:N(575,{protein_g:62})},{name:'Pan francés',grams:40,q:'limit',n:N(110,{carbs_g:22,glycemic_load:15})}]}},
+ {type:'almuerzo',updatedAt:3,attrs:{items:[{name:'Galletitas',grams:30,q:'avoid',n:N(140)}]}}];
+const cat=buildCatalog('cena');
+const bife=cat.find(e=>e.key===ckey('Bife de chorizo')), vino=cat.find(e=>e.key===ckey('Vino tinto'));
+ok(bife && bife.n===2 && bife.tpl.grams===250 && vino && vino.tpl.alc>3,'catalog merges repeats, keeps the latest, strips quantities: '+cat.map(e=>e.key).join('|'));
+ok(cat.find(e=>e.key===ckey('Pan francés')).tpl.f.includes('gluten') && cat.find(e=>e.key===ckey('Galletitas')).tpl.f.includes('upf') && cat.find(e=>e.key===ckey('Manteca')).tpl.ft==='animal','legacy items get flags inferred');
+st.sheet={type:'cena',sel:[{src:'hist',key:ckey('Bife de chorizo'),name:'Bife de chorizo',sec:'principal'},{src:'hist',key:ckey('Pan francés'),name:'Pan francés',sec:'principal'},{src:'hist',key:ckey('Vino tinto'),name:'Vino tinto',sec:'bebida'}]};
+let d=null; buildFromSelection(st.sheet).then(x=>{ d=x;
+  ok(d.attrs.items.length===3 && d.attrs.gluten && d.attrs.alcohol_units>3 && Math.abs(d.attrs.kcal-(575+110+250))<1 && d.attrs.items[2].sec==='bebida','selection builds a draft locally (no Claude): kcal '+d.attrs.kcal+', alc '+d.attrs.alcohol_units);
+  ok(scoreMeal(d.attrs,C).status==='scored','selection draft scores');
+  console.log(pass+" passed, "+fail+" failed (selector)");
+});
+const it=normItem({name:'2 copas de vino',grams:300,unit:'ml',kcal:250,per:{label:'Copa',g:150},sec:'bebida'});
+ok(it.name==='Copas de vino' || it.name.startsWith('Copas') || it.per.g===150,'per unit + section kept');
+ok(it.per.label==='copa' && it.sec==='bebida','per normalized');
+`);
+// duplicates: canonical keys, similarity, merge map
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function blankAttrs','function openSheet') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{}; var foods=[]; var dietAvoid=''; var storeOk=false;
+function mealType(m){ return m.type; }
+` + cut('/* ---------- Cocina','/* ---------- Whoop') + cut('/* ---------- Selector','/* ---------- Mis comidas: picker') + `
+const N=(kcal)=>({kcal,protein_g:0,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:0,glycemic_load:0});
+const I=(name,g,k)=>({name,grams:g,q:'ok',n:N(k)});
+var meals=[{type:'cena',updatedAt:1,attrs:{items:[I('Huevos',110,150),I('Vino',150,125),I('Morcila',100,300)]}},{type:'cena',updatedAt:2,attrs:{items:[I('Huevo',55,75),I('Vino tinto',150,125),I('Morcilla',100,300),I('Vinagre',10,2),I('Pollo',200,300),I('Pollo grillado',200,300)]}}];
+let cat=buildCatalog('cena');
+ok(cat.filter(e=>e.key===ckey('Huevo')).length===1 && cat.find(e=>e.key===ckey('Huevo')).n===2,'plural/singular merge automatically');
+ok(similarity('Morcila','Morcilla')>=0.9 && similarity('Vino','Vino tinto')>=0.6 && similarity('Vino','Vinagre')===0 && similarity('Pollo','Bife')===0,'similarity: typo, subset, false friends');
+const groups=dupClusters(cat).map(g=>g.map(e=>e.name).sort().join('+'));
+ok(groups.includes('Morcila+Morcilla') && groups.includes('Vino+Vino tinto') && groups.includes('Pollo+Pollo grillado') && !groups.some(g=>/Vinagre/.test(g)),'duplicate groups: '+JSON.stringify(groups));
+catMeta={alias:{[ckey('Morcila')]:ckey('Morcilla')},names:{[ckey('Morcilla')]:'Morcilla'},distinct:[pairKey(ckey('Pollo'),ckey('Pollo grillado'))]};
+cat=buildCatalog('cena');
+ok(cat.find(e=>e.key===ckey('Morcilla')).n===2 && !cat.some(e=>e.name==='Morcila'),'merge map folds aliases');
+const g2=dupClusters(cat).map(g=>g.map(e=>e.name).sort().join('+'));
+ok(!g2.some(g=>/Morcil/.test(g)) && !g2.some(g=>/Pollo/.test(g)) && g2.includes('Vino+Vino tinto'),'merged and "distinct" pairs stop showing: '+JSON.stringify(g2));
+ok(similarTo('Vino tint',cat).some(e=>e.name==='Vino tinto') && similarTo('Morsilla',cat).some(e=>e.name==='Morcilla') && !similarTo('Kale',cat).length,'similar items offered before adding a new one (typos too)');
+`);
+console.log(pass+" passed, "+fail+" failed (duplicates)");
+
+// guides per user
+eval(cut('/* ---------- Config','/* ---------- State') + `
+ok(guide.key==='ft' && qRule().includes('soja no orgánica'), 'harness runs on Fernando guide');
+guide = clone(GUIDES.real);
+ok(itemWeight({name:'Chocolate 74% cacao'},{},DEFAULT_CFG.meal)===1, 'real guide: 70% cacao threshold');
+ok(itemWeight({name:'Aceite de girasol'},{},DEFAULT_CFG.meal)===DEFAULT_CFG.meal.limitW, 'real guide: seed oil item = limit');
+ok(!qRule().includes('legumbres)') && qRule().includes('legumbres'), 'real guide keeps legumes ok');
+ok(gtx('gl')==='Es lo que más pesa en la glucosa' && !/prediabetes/.test(gtx('gl')), 'generic texts without personal data');
+let r = guideFromIntake({goal:'musculo', style:'veg', excl:['gluten','alcohol'], extra:'picante', weight:'80', meals:'4', fish:'0', bed:'23:00', ctx:''});
+ok(r.c.targets.protein===160, 'protein 80 kg x 2.0 = 160 got '+r.c.targets.protein);
+ok(r.c.targets.fishWeek===0 && r.c.day.maxMeals===4 && r.c.day.bedtime==='23:00', 'routine fields mapped');
+ok(r.c.meal.gluten===0.15, 'gluten exclusion turns gluten penalty on');
+ok(r.avoidList==='gluten, alcohol, picante' && /excluye: gluten/.test(r.g.text), 'exclusions reach avoid list and guide text');
+ok(r.g.key==='veg' && !r.g.hidden && /carnes/.test(r.g.avoid), 'veg guide avoids meat');
+r = guideFromIntake({goal:'glucosa', style:'lowcarb', excl:[], weight:'', meals:'3', fish:'2', bed:''});
+ok(r.c.targets.protein===110 && r.c.weights.gl===35, 'no weight -> 110 g; lowcarb gl weight kept');
+r = guideFromIntake({goal:'glucosa', style:'real', excl:['aceites de semillas'], weight:'70', meals:'3', fish:'3', bed:''});
+ok(r.c.weights.gl===32 && r.c.meal.seedOil===0.25 && r.g.seedOilAvoid===true, 'glucose goal + seed oil exclusion');
+ok(r.c.day.starchDinnerPenalty===0, 'real guide has no starch-dinner penalty');
+guide = r.g; ok(defaultCfg().meal.gluten===0, 'defaultCfg follows guide preset');
+var meals=[]; var whoop={nights:{}}; var dayMeta={};
+const g2={kcal:600,protein_g:60,fiber_g:12,fat_g:20,glycemic_load:8,whole_pct:100,fat_type:'animal',starch:true};
+const dd = scoreDay([{date:'2026-10-29',time:'20:30',type:'cena',attrs:g2}], r.c);
+ok(!dd.mods.some(x=>x.label.startsWith('Feculentos')), 'no starch-dinner mod when penalty is 0');
+`);
+console.log(pass+" passed, "+fail+" failed (guides)");
