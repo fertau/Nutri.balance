@@ -1798,17 +1798,17 @@ function portionable(a){ const it = (a.items||[]).filter(i=>!i.removed); return 
 function applyPortions(a){
   if (!portionable(a)) return;
   const tot = Object.fromEntries(NUTR.map(k=>[k,0]));
-  const gap = new Set();                                              // a nutrient some component has no estimate for
+  const has = new Set();                                              // nutrients at least one component has an estimate for
   let wholeK=0, baseK=0;
   for (const i of a.items){
     if (i.off || i.removed) continue;
     const f = itemF(i);
-    for (const k of NUTR){ if (isNum(i.n[k])) tot[k] += i.n[k]*f; else gap.add(k); }
+    for (const k of NUTR){ if (isNum(i.n[k])){ tot[k] += i.n[k]*f; has.add(k); } }
     if (Array.isArray(i.parts)){ for (const p of i.parts){ if (p.off || p.removed || isFatItem(p)) continue; const k=(p.n?.kcal||0)*f; baseK += k; if (p.whole) wholeK += k; } }
     else if (!i.fatItem){ baseK += (i.n.kcal||0)*f; if (i.whole) wholeK += (i.n.kcal||0)*f; }
   }
-  // a missing scoring input leaves the meal "sin evaluar" instead of counting as zero
-  for (const k of NUTR) a[k] = gap.has(k) && REQ.includes(k) ? null : Math.round(tot[k]*10)/10;
+  // a component without a value counts as 0 (a steak has no glycemic load); with no value anywhere the meal stays "sin evaluar"
+  for (const k of NUTR) a[k] = !has.has(k) && REQ.includes(k) ? null : Math.round(tot[k]*10)/10;
   if (baseK>0) a.whole_pct = Math.round(wholeK/baseK*100);
 }
 /* ---------- Saved foods ("Mis comidas") ---------- */
@@ -3738,7 +3738,7 @@ async function saveIntake(){
   readIntakeInputs();
   const x = st.gate.x;
   const {g, c, avoidList} = guideFromIntake(x);
-  guide = g; cfg = c; intake = clone(x); consent = {v:CONSENT_V, at:Date.now()};
+  guide = g; cfg = c; st.cfgBase = null; intake = clone(x); consent = {v:CONSENT_V, at:Date.now()};
   dietAvoid = x.style==="ft" ? [PLAN_AVOID, avoidList].filter(Boolean).join(", ") : avoidList;
   context = String(x.ctx||"").slice(0,2000);
   onboardNeeded = false;

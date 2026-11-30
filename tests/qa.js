@@ -472,6 +472,9 @@ guide=saved;
 const pa={items:[{name:'Guiso',size:'M',n:{kcal:600,protein_g:null,carbs_g:null,fiber_g:null,sugar_g:null,fat_g:null,glycemic_load:null}}]};
 applyPortions(pa);
 ok(pa.kcal===600 && pa.protein_g===null && scoreMeal(pa,C).status==='incomplete', 'portions keep missing nutrients null');
+const pb={items:[{name:'Bife',size:'M',n:{kcal:600,protein_g:60,carbs_g:0,fiber_g:0,sugar_g:0,fat_g:40,glycemic_load:null}},{name:'Ensalada',size:'M',n:{kcal:60,protein_g:2,carbs_g:8,fiber_g:3,sugar_g:4,fat_g:0,glycemic_load:2}}]};
+applyPortions(pb);
+ok(pb.glycemic_load===2 && scoreMeal(pb,C).status==='scored', 'one component without GL does not unscore the meal');
 // intakes within 60 min of the first one of a group
 const D='2026-10-29', mm=t=>({date:D,time:t,type:'almuerzo',attrs:good});
 ok(scoreDay([mm('12:00'),mm('12:50'),mm('13:40'),mm('14:30')],C).totals.intakes===2, 'grazing over 2.5 h is not a single intake');

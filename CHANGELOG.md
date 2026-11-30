@@ -13,7 +13,7 @@ Correcciones de la revisión de código (puntaje y perfil):
 - Al cargar el perfil, lo que falta en la configuración guardada se completa con los valores del perfil del usuario.
 - Guía vegetariana: objetivo de pescado 0.
 - Ajustes: un campo vacío o fuera de rango no se guarda (antes se guardaba 0). La hora de dormir tiene que estar entre las 18:00 y las 04:59.
-- Porciones: si un componente no tiene proteína, fibra, grasa o carga glucémica, la comida queda "sin evaluar" en vez de contarlo como cero.
+- Porciones: si ningún componente tiene proteína, fibra, grasa o carga glucémica, la comida queda "sin evaluar" en vez de contarlo como cero. Si le falta a uno solo, ese cuenta como cero.
 - Ingestas: se agrupan dentro de los 60 minutos de la primera del grupo (antes se encadenaban).
 - La configuración cambia de versión. "Recalcular historial" vuelve a puntuar sin cambiar los números si no tocaste los pesos.
 

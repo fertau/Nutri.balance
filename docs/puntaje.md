@@ -22,7 +22,7 @@ Tres topes, para que los buenos macros no escondan un problema:
 - Si lo que está "a evitar" pasa del 10% de las calorías, la comida no pasa de 55 y baja 5 puntos por cada 10% adicional.
 - Con carga glucémica alta, la comida tiene un máximo (60 con CG 40 o más). No se aplica a comidas de menos de 300 kcal: una fruta sola no es una comida de glucosa alta.
 
-En comidas de menos de 300 kcal los macros pesan la mitad. Las de menos de 80 kcal son neutras. Si falta un dato, la comida queda "sin evaluar", nunca en cero. Lo mismo al ajustar porciones: si un componente no tiene proteína, fibra, grasa o carga glucémica, no se cuenta como cero.
+En comidas de menos de 300 kcal los macros pesan la mitad. Las de menos de 80 kcal son neutras. Si falta un dato, la comida queda "sin evaluar", nunca en cero. Al ajustar porciones, un componente sin valor cuenta como cero (un bife no tiene carga glucémica); si no lo tiene ningún componente, la comida queda "sin evaluar".
 
 ## Porciones
 
