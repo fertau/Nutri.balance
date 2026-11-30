@@ -533,6 +533,12 @@ ok2(r.c.day.windowPenalty===0 && r.c.day.starchDinnerPenalty===0 && r.c.targets.
 intake={mods:{habitos:true}}; ok2(modOn('habitos') && !modOn('sintomas'), 'modules follow the profile');
 intake=null; profileLoaded=true; onboardNeeded=false; ok2(modOn('sintomas') && modOn('habitos'), 'profiles from before the setup keep every module');
 ok2(WEARABLES===false, 'Whoop is off');
+guide=guideFromIntake({style:'medit',excl:['lacteos','alcohol']}).g;
+ok2(hintFor('Proteína + fruta: huevos, yogur natural, queso, frutos secos')==='Proteína + fruta: huevos, frutos secos', 'hints drop excluded foods');
+ok2(!foodAllowed('vino tinto') && foodAllowed('agua'), 'alcohol exclusion filters drinks');
+guide=guideFromIntake({style:'veg'}).g; ok2(!foodAllowed('Pollo') && foodAllowed('Lentejas'), 'vegetarian filters meat');
+ok2(itemWeight({name:'Pan de masa madre'},{},DEFAULT_CFG.meal)!==1 || /masa madre/.test(guide.ok)===false, 'sourdough exception only when the guide lists it');
+guide=clone(GUIDES.medit); ok2(itemWeight({name:'Pan de masa madre'},{},DEFAULT_CFG.meal)===DEFAULT_CFG.meal.limitW, 'mediterranean: sourdough bread is bread');
 `);
 ok2(!/con tu prediabetes|por la ves[ií]cula|nutricionista \(fernando|soja no orgánica/i.test(SRC), 'no personal health notes in the page');
 console.log(pass2+" passed, "+fail2+" failed (neutral defaults)");

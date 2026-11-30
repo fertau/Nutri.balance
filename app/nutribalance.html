@@ -636,6 +636,7 @@ function cfgVersion(c){
 const REQ = ["kcal","protein_g","fiber_g","fat_g","glycemic_load"];
 const isNum = v => typeof v === "number" && isFinite(v);
 
+const sourdoughOk = () => /masa madre/i.test(guide.ok||"");     // only guides that list it treat sourdough bread as fine
 function naturalPart(a, m){
   let s, d;
   if (isNum(a.whole_pct)){ s = clamp(a.whole_pct/100); d = `${r0(a.whole_pct)}% de kcal de alimentos naturales`; }
@@ -644,7 +645,7 @@ function naturalPart(a, m){
   const pen = fatPenalty(a, m);
   if (pen){ s = Math.max(0, s - pen); d += ` · grasa: ${FAT_TYPES[a.fat_type]}${a.fat_type==="semillas"&&a.fried?" para freír":""} (−${Math.round(pen*100)})`; }
   for (const [flag, key, label] of AVOID){
-    if (a.sourdough && (flag==="gluten"||flag==="flour")) continue;
+    if (a.sourdough && sourdoughOk() && (flag==="gluten"||flag==="flour")) continue;
     const on = flag==="other" ? (a.avoid_other||[]).length>0 : !!a[flag];
     if (on && m[key]){ s = Math.max(0, s - m[key]); d += ` · ${label}${flag==="other"?": "+a.avoid_other.join(", "):""} (−${Math.round(m[key]*100)})`; }
   }
@@ -700,7 +701,7 @@ function itemWeight(i, a, m){
   }
   const ch = n.match(/chocolate[^\d]*(\d{2})\s*%/);
   if (ch && guide.cacao == null) return +ch[1]>=85 ? 1 : +ch[1]>=70 ? 0.8 : m.limitW;
-  if (/masa madre/.test(n)) return 1;
+  if (/masa madre/.test(n) && sourdoughOk()) return 1;
   if (AVOID_RE.test(n)) return m.avoidW;
   if (LIMIT_RE.test(n)) return m.limitW;
   return 1;
@@ -908,12 +909,34 @@ const DOW = ["lun","mar","mié","jue","vie","sáb","dom"];
 function cls(score){ if (score==null) return "s-na"; return score>=80?"s-good":score>=65?"s-mid":"s-bad"; }
 function scoreChip(score, big){ return `<span class="score ${big?"big ":""}${cls(score)}">${score==null?"–":score}</span>`; }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+/* ---------- Food suggestions that respect the profile ---------- */
+const EXCL_RE = {
+  lacteos:/(yogur|queso|k[eé]fir|leche|ricota|manteca|crema|flan|cottage)/i, huevo:/(huevo|flan)/i,
+  "frutos secos":/(frutos secos|nuez|nueces|almendra|casta[ñn]a|avellana|pistacho)/i, mani:/\bman[ií]\b/i,
+  legumbres:/(legumbre|lenteja|garbanzo|poroto|arveja)/i, soja:/(soja|tofu|tempeh)/i,
+  gluten:/(\bpan\b|trigo|pasta|fideo|cerveza|avena|seit[aá]n)/i, cerdo:/(cerdo|bondiola|jam[oó]n|panceta|chorizo)/i,
+  mariscos:/(marisco|langostin|camar[oó]n|calamar|mejill)/i, alcohol:/(vino|cerveza|whisky|fernet|trago|espumante)/i,
+  azucar:/(az[uú]car|dulce de leche|mermelada|flan|helado|golosina)/i, "aceites de semillas":/(girasol|canola|aceite de ma[ií]z|aceite de soja)/i
+};
+const VEG_RE = /(carne|pollo|pescado|at[uú]n|salm[oó]n|trucha|sardina|merluza|cerdo|jam[oó]n|bife|milanesa de carne|h[ií]gado|marisco|langostin)/i;
+function foodAllowed(name){
+  const n = String(name||"");
+  if (guide.key==="veg" && VEG_RE.test(n)) return false;
+  return !(guide.excl||[]).some(k=>EXCL_RE[k] && EXCL_RE[k].test(n));
+}
+// "Proteína + fruta: huevos, yogur natural" → drops the foods the profile excludes
+function hintFor(text){
+  const [head, list] = String(text||"").includes(":") ? String(text).split(/:\s*/,2) : [null, text];
+  const kept = String(list||"").split(/,\s*/).filter(foodAllowed);
+  return head ? (kept.length ? `${head}: ${kept.join(", ")}` : head) : kept.join(", ");
+}
+
 /* ---------- Meal slots ---------- */
 const SLOTS = [
-  {k:"desayuno", l:"Desayuno", t:"09:00", get hint(){ return gtx("hints")["desayuno"]; }},
-  {k:"almuerzo", l:"Almuerzo", t:"13:30", get hint(){ return gtx("hints")["almuerzo"]; }},
-  {k:"merienda", l:"Merienda", t:"17:30", get hint(){ return gtx("hints")["merienda"]; }},
-  {k:"cena", l:"Cena", t:"21:00", get hint(){ return gtx("hints")["cena"]; }}
+  {k:"desayuno", l:"Desayuno", t:"09:00", get hint(){ return hintFor(gtx("hints")["desayuno"]); }},
+  {k:"almuerzo", l:"Almuerzo", t:"13:30", get hint(){ return hintFor(gtx("hints")["almuerzo"]); }},
+  {k:"merienda", l:"Merienda", t:"17:30", get hint(){ return hintFor(gtx("hints")["merienda"]); }},
+  {k:"cena", l:"Cena", t:"21:00", get hint(){ return hintFor(gtx("hints")["cena"]); }}
 ];
 const SLOT = Object.fromEntries(SLOTS.map(s=>[s.k,s]));
 function clockSlot(t){
@@ -961,7 +984,7 @@ function slotTime(type, date){
 const APP_VERSION = "0.33";
 const CONSENT_V = 1;
 const GENERIC_TX = {
-  seedOil: "Para cocinar rinden mejor oliva, palta, manteca o ghee.",
+  seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
   flour: "Probá con arroz, papa, batata, legumbres o cereales integrales en grano.",
   sugar: "Para el dulce: fruta, miel en poca cantidad o chocolate de 70% o más.",
   olive: "El oliva rinde más agregado en crudo al final.",
@@ -1174,7 +1197,7 @@ Reglas:
 - caffeine_servings: cantidad de porciones de cafeína (1 café = 1, una sesión de mate = 1, té negro o verde = 0.5). 0 si no hay.
 - gluten: true si contiene trigo, cebada, centeno o derivados (incluye harina integral de trigo, pan, pastas, rebozados, cerveza).
 - refined_flour: true si contiene harina refinada o enriquecida de cualquier cereal (pan blanco, panificados, bollería, budines, facturas, galletitas, pastas, tapas, rebozados, maicena, premezclas). Harina de arroz, de coco, de frutos secos y trigo sarraceno NO cuentan.
-- refined_sugar: true si contiene azúcar de mesa, azúcar agregada refinada o jarabes (golosinas, dulce de leche, mermelada común, gaseosas). Fruta entera, miel, dátiles y pasas NO cuentan.
+- refined_sugar: true si contiene azúcar de mesa, azúcar agregada refinada o jarabes (golosinas, dulce de leche, mermelada común, gaseosas). Fruta entera y fruta seca sin azúcar agregada NO cuentan.
 - avoid_other: de esta lista de exclusiones personales, cuáles aparecen: [${(dietAvoid||"").trim() || "ninguna"}]. Array vacío si no aplica.
 - plants: lista de vegetales, frutas, legumbres, cereales integrales, semillas, frutos secos y hierbas DISTINTOS presentes, en singular y minúscula (ej. "tomate","lenteja","perejil"). No incluir aceites ni harinas refinadas.
 - nova: categoría NOVA dominante por calorías (1 sin procesar o mínimamente procesado, 2 ingrediente culinario, 3 procesado, 4 ultraprocesado).
@@ -1183,7 +1206,7 @@ Reglas:
 - fried: true si el componente principal es frito.
 - confidence: "alta", "media" o "baja" según cuánto tuviste que suponer.
 - assumptions: qué supusiste (porciones, preparación), máx 160 caracteres.
-- questions: hasta 2 preguntas cerradas, SOLO si la respuesta cambia de forma material la evaluación y no se deduce del texto o la foto: método de cocción (frito / al horno / a la plancha), grasa usada (aceite de girasol / oliva / manteca o ghee), rebozado (pan rallado de trigo / harina de almendras o sin TACC / sin rebozar), si un producto es casero o industrial, si tiene azúcar agregada. Si no hay dudas relevantes, devolvé []. Cada pregunta: 2 a 4 opciones cortas (máx 28 caracteres). La estimación principal (todos los campos de arriba) debe corresponder a la opción más probable, marcada "default":true. Si una opción cambia el método de cocción, su patch debe incluir también fat_type coherente ("ninguna" si es al horno, a la plancha o grillado sin aceite; el tipo de grasa que corresponda si cambia el aceite) y fried. Cada opción lleva "patch" con los cambios respecto de esa estimación, usando SOLO estas claves: fried (bool), fat_type (mismos valores que added_fat.type), gluten, refined_flour, refined_sugar, has_upf, sourdough (bool), kcal_delta y fat_delta (números, diferencia total de la comida). La opción default lleva patch {}.
+- questions: hasta 2 preguntas cerradas, SOLO si la respuesta cambia de forma material la evaluación y no se deduce del texto o la foto: método de cocción (frito / al horno / a la plancha), grasa usada (aceite de girasol / oliva / manteca), rebozado (pan rallado / sin TACC / sin rebozar), si un producto es casero o industrial, si tiene azúcar agregada. Si no hay dudas relevantes, devolvé []. Cada pregunta: 2 a 4 opciones cortas (máx 28 caracteres). La estimación principal (todos los campos de arriba) debe corresponder a la opción más probable, marcada "default":true. Si una opción cambia el método de cocción, su patch debe incluir también fat_type coherente ("ninguna" si es al horno, a la plancha o grillado sin aceite; el tipo de grasa que corresponda si cambia el aceite) y fried. Cada opción lleva "patch" con los cambios respecto de esa estimación, usando SOLO estas claves: fried (bool), fat_type (mismos valores que added_fat.type), gluten, refined_flour, refined_sugar, has_upf, sourdough (bool), kcal_delta y fat_delta (números, diferencia total de la comida). La opción default lleva patch {}.
 - tags: de esta lista, los que apliquen a la comida: "lacteos" (leche, queso, crema, yogur, manteca no cuenta), "legumbres" (incluye soja y edamame), "fodmap" (cebolla, ajo, puerro, trigo, manzana, pera, legumbres, hongos, coliflor, miel en cantidad), "achuras", "carne_roja", "picante". [] si ninguno.
 - extras: información del texto que NO es la comida. extras.reaction: solo si el usuario dice explícitamente cómo le cayó: feel "light" (liviano, bien), "ok" (normal) o "heavy" (pesado, lleno, mal), y sx con estos códigos si los menciona: "hinchazon","gases","pesadez","acidez","bajon","dolor". Si no lo dice, feel null y sx []. extras.habits: mate en termos (una mateada sin especificar = 1), cafe en tazas, agua en litros (un vaso = 0.25), y sup = suplementos que dice haber tomado, usando exactamente estos nombres: [${suppList().join(", ")}]. El mate, el café y los suplementos van en extras y NO como ítems de la comida.
 - coach.swap: UN cambio concreto y realista para la próxima vez que haría esta comida mejor según la guía del usuario (${guide.text}). Máx 120 caracteres, tono directo, sin culpa. Cadena vacía si la comida ya es óptima.
@@ -2147,13 +2170,15 @@ function renderSheet(){
   renderReview();
 }
 function growText(t){ t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight*0.55) + "px"; }
-const DRINKS = ["vino tinto","vino blanco","cerveza","whisky","fernet","agua con gas"];
-const DESSERTS = ["chocolate amargo","miel","dátiles","fruta fresca","yogur natural"];
+const DRINKS_ALL = ["agua","agua con gas","café","té","jugo natural","vino tinto","cerveza"];
+const DESSERTS_ALL = ["fruta fresca","yogur natural","chocolate amargo","frutos secos","flan casero"];
+const DRINKS = { get list(){ return DRINKS_ALL.filter(foodAllowed); } };
+const DESSERTS = { get list(){ return DESSERTS_ALL.filter(foodAllowed); } };
 function renderDessert(){
   const box = $("#dessert"); if (!box || !st.sheet) return;
   const show = st.sheet.type==="almuerzo" || st.sheet.type==="cena";
-  box.innerHTML = (show ? `<span class="small muted" style="align-self:center;font-weight:600">Postre:</span>` + DESSERTS.map(d=>`<button class="chip" data-action="addDessert" data-d="${esc(d)}">${esc(d)}</button>`).join("") : "")
-    + (st.sheet.type!=="desayuno" ? `<span class="small muted" style="align-self:center;font-weight:600;${show?"margin-left:4px":""}">Bebida:</span>` + DRINKS.map(d=>`<button class="chip" data-action="addDrink" data-d="${esc(d)}">${esc(d)}</button>`).join("") : "");
+  box.innerHTML = (show ? `<span class="small muted" style="align-self:center;font-weight:600">Postre:</span>` + DESSERTS.list.map(d=>`<button class="chip" data-action="addDessert" data-d="${esc(d)}">${esc(d)}</button>`).join("") : "")
+    + (st.sheet.type!=="desayuno" ? `<span class="small muted" style="align-self:center;font-weight:600;${show?"margin-left:4px":""}">Bebida:</span>` + DRINKS.list.map(d=>`<button class="chip" data-action="addDrink" data-d="${esc(d)}">${esc(d)}</button>`).join("") : "");
 }
 function updateMeta(){
   const s = st.sheet; if (!s) return;
@@ -2227,7 +2252,7 @@ function cleanName(n){
     .replace(/^(una?|dos|tres|media|medio)\s+(unidades?|copas?|vasos?|tazas?|porciones?|rodajas?|latas?|botellas?|medidas?|puñados?)\s+(de\s+)?/i, "")
     .replace(/\s+/g, " ").trim();
 }
-const SUGAR_OK = /chocolate[^\d]*(8[5-9]|9\d)\s*%/i;
+const SUGAR_OK = { test: n => { const c = String(n).match(/chocolate[^\d]*(\d{2})\s*%/i); return !!(c && guide.cacao && +c[1] >= guide.cacao); } };
 function inferF(i){
   const n = (i.name||"").toLowerCase(), f = [];
   if (FLAG_RE.flour.test(n) && !/masa madre/.test(n)) f.push("gluten","harina"); else if (GLU_RE.test(n)) f.push("gluten");
@@ -2312,7 +2337,8 @@ function buildCatalog(type){
   }
   return [...map.values()].map(e=>({...e, name: catMeta.names?.[e.key] || e.name, rank: e.nType*3 + e.n}));
 }
-const PICK_SEED = {postre:["Chocolate 85%","Fruta fresca","Miel","Dátiles","Yogur natural"], bebida:["Vino tinto","Vino blanco","Cerveza","Agua con gas","Whisky"], entrada:["Ensalada verde","Palta","Aceitunas","Queso duro"], principal:[]};
+const PICK_SEED_ALL = {postre:["Fruta fresca","Yogur natural","Chocolate amargo","Frutos secos"], bebida:["Agua","Agua con gas","Café","Vino tinto","Cerveza"], entrada:["Ensalada verde","Palta","Aceitunas","Queso duro"], principal:[]};
+const PICK_SEED = PICK_SEED_ALL;
 function catalogFor(s){ if (!s._cat || s._catType!==s.type){ s._cat = buildCatalog(s.type); s._catType = s.type; } return s._cat; }
 function guessSec(e, s){ const top = Object.entries(e.secs||{}).sort((a,b)=>b[1]-a[1])[0]; return top ? top[0] : (e.gsec || s.sec || "principal"); }
 function renderPick(listOnly){
@@ -2337,8 +2363,8 @@ function renderPick(listOnly){
     const inSec = e => { const g = secOf(e); return sec==="bebida" || sec==="postre" ? g===sec : !["postre","bebida"].includes(g); };
     const hist = cat.filter(e=>!e.fat && inSec(e)).sort((a,b)=>b.rank-a.rank).slice(0,18);
     const seen = new Set(hist.map(e=>e.key));
-    const seed = (PICK_SEED[sec]||[]).filter(n=>!seen.has(canon(ckey(n))) && !cat.some(e=>e.key===canon(ckey(n))));
-    const seedHist = (PICK_SEED[sec]||[]).map(n=>cat.find(e=>e.key===canon(ckey(n)))).filter(e=>e && !seen.has(e.key));
+    const seed = (PICK_SEED[sec]||[]).filter(foodAllowed).filter(n=>!seen.has(canon(ckey(n))) && !cat.some(e=>e.key===canon(ckey(n))));
+    const seedHist = (PICK_SEED[sec]||[]).filter(foodAllowed).map(n=>cat.find(e=>e.key===canon(ckey(n)))).filter(e=>e && !seen.has(e.key));
     list = (libs.length && sec!=="bebida" ? `<div class="pk-h">Mis comidas</div><div class="chips">${libs.map(f=>chip("lib", f.id, f.name)).join("")}</div>` : "")
       + `<div class="pk-h">${hist.length ? "Lo que más comés" : "Sugerencias"}</div><div class="chips">${hist.concat(seedHist).map(e=>chip("hist", e.key, e.name)).join("")}${seed.map(n=>chip("new", ckey(n), n)).join("")}</div>`
       + (!hist.length && !seed.length ? `<p class="small muted" style="margin:0">Buscá un alimento arriba. Lo que registres va armando tu lista.</p>` : "");
@@ -2516,7 +2542,7 @@ function renderLibSheet(){
   if (s.view==="import"){
     const n = (s.impImgs||[]).length;
     body = `${head("Importar receta")}
-      <p class="small muted" style="margin:0">En Spillt abrí la receta y copiá el texto, o sacale capturas a los ingredientes y a los pasos. También sirve el texto de una publicación de Instagram o de una web.</p>
+      <p class="small muted" style="margin:0">Abrí la receta en tu app de recetas y copiá el texto, o sacale capturas a los ingredientes y a los pasos. También sirve el texto de una publicación de una red social o de una web.</p>
       <label class="f">Texto de la receta<textarea id="impText" placeholder="Pegá acá ingredientes y pasos">${esc(s.impText||"")}</textarea></label>
       ${canImages ? `<label class="btn ghost" style="align-self:flex-start">${n ? `${n} ${n===1?"captura":"capturas"} · cambiar` : "Subir capturas"}<input type="file" id="impImgs" accept="image/*" multiple hidden></label><p class="small muted" style="margin:0">Hasta ${imgMax} por receta.</p>` : ""}
       <div class="row"><button class="btn primary" data-action="recipeImportRun" ${s.busy||!sample?"disabled":""}>${s.busy?"Leyendo…":"Leer receta"}</button></div>
@@ -2533,11 +2559,11 @@ function renderLibSheet(){
     const L = s.lib, d = s.draft, unit = L.unit || "unidad";
     const isRec = L.kind==="recipe" || !!(L.instructions||"").trim();
     body = `${head(L.id ? (isRec ? "Editar receta" : "Editar comida guardada") : (isRec ? "Nueva receta" : "Nueva comida guardada"), foods.length || L.id)}
-      <label class="f">Nombre<input type="text" id="lName" maxlength="50" value="${esc(L.name)}" placeholder="Snickers caseros"></label>
+      <label class="f">Nombre<input type="text" id="lName" maxlength="50" value="${esc(L.name)}" placeholder="Budín de banana"></label>
       <div class="lgrid"><label class="f">Rinde<input type="number" id="lYield" min="0.5" step="0.5" inputmode="decimal" value="${L.yield}"></label><label class="f">Unidad<input type="text" id="lUnit" maxlength="20" value="${esc(L.unit)}" list="unitList" placeholder="unidad"></label></div>
       <datalist id="unitList">${["unidad","porción","cuadradito","barrita","bolita","rodaja","vaso","taza"].map(u=>`<option value="${u}">`).join("")}</datalist>
       <label class="f">También la llamo (opcional, separado por comas)<input type="text" id="lAlias" maxlength="120" value="${esc(L.aliases)}" placeholder="${isRec ? "cómo la nombrás al registrarla" : "snickers saludables, barritas de dátil"}"></label>
-      ${!d ? `<label class="f">Ingredientes de la receta completa<textarea id="lText" placeholder="200 g de dátiles, 100 g de pasta de almendras, 150 g de chocolate 80%, 1 cda de miel, sal">${esc(L.text)}</textarea></label>
+      ${!d ? `<label class="f">Ingredientes de la receta completa<textarea id="lText" placeholder="3 bananas maduras, 2 huevos, 150 g de harina integral, 1 cdta de polvo de hornear">${esc(L.text)}</textarea></label>
         <p class="small muted" style="margin:0">Con cantidades sale más preciso. Rinde = cuántas ${esc(UNIT_PL(unit,2))} salen de esta receta.</p>
         <div class="row"><button class="btn primary" id="btnLibCalc" data-action="libCalc" ${sample?"":"disabled"}>Calcular</button></div>
         <div class="small muted" id="libStatus" role="status">${esc(s.status || (sample ? "" : "Para calcular hace falta Claude. También podés guardar una comida ya cargada desde su menú."))}</div>`
@@ -2546,7 +2572,7 @@ function renderLibSheet(){
         <div id="portions"></div>
         <div id="libImprove">${improveHTML(s.improve, "Aplicar")}</div>
         <details class="recipe-f" ${isRec?"open":""}><summary class="small" style="cursor:pointer;font-weight:600">Receta: pasos, tiempo y fuente</summary>
-          <label class="f" style="margin-top:8px">Pasos (uno por línea)<textarea id="lInstr" placeholder="1. Procesar los dátiles con la pasta de almendras…">${esc(L.instructions||"")}</textarea></label>
+          <label class="f" style="margin-top:8px">Pasos (uno por línea)<textarea id="lInstr" placeholder="1. Pisar las bananas y mezclar con los huevos…">${esc(L.instructions||"")}</textarea></label>
           <div class="lgrid" style="margin-top:8px"><label class="f">Tiempo (min)<input type="number" id="lTime" min="1" step="1" inputmode="numeric" value="${esc(L.time||"")}"></label><label class="f">Fuente<input type="text" id="lSrc" maxlength="80" value="${esc(L.source||"")}" placeholder="Spillt, @cuenta"></label></div>
         </details>
         <div id="rBreak"></div>
@@ -2778,9 +2804,9 @@ function improveHTML(st2, applyLabel){
     <p class="small muted" style="margin:6px 0 0">Claude propone el cambio; el puntaje lo calcula la app con tus reglas.</p></div>`;
 }
 
-/* --- recipe import (Spillt, Instagram, web: text or screenshots) --- */
+/* --- recipe import (recipe apps, social posts, web: text or screenshots) --- */
 function importPrompt(text, nImg){
-  return `Extraé la receta ${nImg ? `de ${nImg>1?"estas capturas de pantalla":"esta captura de pantalla"} (pueden ser de Spillt, Instagram o una web)` : "de este texto (puede venir de Spillt, Instagram o una web)"}${text?`. Texto: """${text.slice(0,6000)}"""`:""}.
+  return `Extraé la receta ${nImg ? `de ${nImg>1?"estas capturas de pantalla":"esta captura de pantalla"} (pueden ser de una app de recetas, una red social o una web)` : "de este texto (puede venir de una app de recetas, una red social o una web)"}${text?`. Texto: """${text.slice(0,6000)}"""`:""}.
 Respondé SOLO JSON: {"title":"nombre corto","servings":0,"unit":"porción","time_min":0,"source":"autor o cuenta si aparece, si no vacío","instructions":["paso 1","paso 2"],"plants":["..."],"items":[${ITEM_SCHEMA}]}
 Reglas:
 - items: un elemento por ingrediente, con las cantidades de la receta COMPLETA (no por porción). Si la receta no indica cantidades, estimalas para las porciones que rinde. Incluí la grasa para cocinar como ítem propio.
@@ -2817,10 +2843,10 @@ async function importRecipe(){
 
 /* --- ideas --- */
 function ideasPrompt(o){
-  return `Sos un cocinero y nutricionista práctico en Argentina. Proponé 4 recetas para ${o.meal}, para UNA persona, de no más de ${o.maxMin} minutos.
+  return `Sos un cocinero y nutricionista práctico en Argentina. Proponé 4 recetas para ${o.meal}, para ${o.serves>1 ? o.serves+" personas" : "una persona"}, de no más de ${o.maxMin} minutos.
 ${o.mode==="today" ? `Ingredientes que tiene hoy: ${o.have.join(", ") || "(no marcó nada)"}. Usá principalmente estos. Podés sumar sal, pimienta, especias y como máximo 2 ingredientes que tenga que comprar, listados en "missing".` : `Ingredientes que suele tener en casa: ${o.have.join(", ")}. Usá principalmente estos; si hace falta algo más, listalo en "missing" (máximo 2).`}
 ${GUIDE_TXT()}${o.dinnerNoActivity ? " Hoy no hizo actividad física: si es la cena, sin feculentos ni cereales." : ""}
-Variá las proteínas y los métodos de cocción. Si tiene pescado disponible, incluí al menos una opción con pescado.
+Variá las proteínas y los métodos de cocción.${cfg.targets.fishWeek>0 && foodAllowed("pescado") ? " Si tiene pescado disponible, incluí al menos una opción con pescado." : ""}
 Respondé SOLO JSON: {"recipes":[{"title":"nombre corto","time_min":0,"uses":["ingrediente de su lista"],"missing":["..."],"instructions":["paso 1","paso 2"],"plants":["..."],"items":[${ITEM_SCHEMA}]}]}
 Reglas: items con las cantidades para UNA porción; instrucciones cortas, en orden, en español rioplatense, sin emojis. Cada item: ${ITEM_RULES()}`;
 }
@@ -2828,7 +2854,7 @@ async function runIdeas(){
   const k = st.kitchen; if (!sample || k.ideasBusy) return;
   const have = k.ideaMode==="today" ? pantryList("today") : pantryList("usual");
   const meal = k.ideaMeal || clockSlot(nowHM());
-  const o = {mode:k.ideaMode||"today", have, meal:SLOT[meal]?.l.toLowerCase() || meal, maxMin:k.ideaMin||30, dinnerNoActivity: meal==="cena" && !activityFor(logicalToday()).active};
+  const o = {mode:k.ideaMode||"today", have, meal:SLOT[meal]?.l.toLowerCase() || meal, maxMin:k.ideaMin||30, dinnerNoActivity: meal==="cena" && cfg.day.starchDinnerPenalty>0 && !activityFor(logicalToday()).active, serves: +(intake?.household)||1};
   k.ideasBusy = true; k.ideasErr = ""; renderKitchen();
   try{
     const j = await sample.json(ideasPrompt(o), {modelTier:"quick"});
@@ -2857,10 +2883,10 @@ function renderKitchen(){
     const have = pantryList("usual");
     body = `<div class="panel">
       <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Recetas</h2>${sample?`<button class="btn primary" data-action="recipeImport">+ Importar</button>`:""}</div>
-      <p class="small muted" style="margin:8px 0 0">Desde Spillt, Instagram o una web: copiá el texto de la receta o sacale capturas (ingredientes y pasos) y subilas. La app la desglosa, la puntúa por porción y la guarda en Mis comidas.</p>
+      <p class="small muted" style="margin:8px 0 0">Desde una app de recetas, una red social o una web: copiá el texto de la receta o sacale capturas (ingredientes y pasos) y subilas. La app la desglosa, la puntúa por porción y la guarda en Mis comidas.</p>
       ${recs.length ? `<div class="llist" style="margin-top:12px">${recs.map(f=>{ const e = foodScore(f); const ing = (f.parts||[]).filter(p=>!isFatItem(p)); const got = ing.filter(p=>pantryHas(p.name, have)).length;
         return `<button class="lrow" data-action="recipeOpen" data-id="${f.id}">${e.status==="neutral"?`<span class="score s-na">·</span>`:scoreChip(e.status==="scored"?e.score:null)}<span class="mtxt"><span class="title">${esc(f.name)}</span><span class="sub">1 ${esc(f.unit)} · ${r0(f.n?.kcal)} kcal${f.time?` · ${f.time} min`:""}${ing.length && (pantry.items||[]).length?` · tenés ${got}/${ing.length}`:""}</span></span><span class="chev lchev">${IC.chev}</span></button>`; }).join("")}</div>`
-        : `<div class="empty">Todavía no hay recetas. Importá la primera desde Spillt.</div>`}
+        : `<div class="empty">Todavía no hay recetas. Importá la primera con "+ Importar".</div>`}
     </div>`;
   } else if (k.view==="despensa"){
     const today = new Set((pantry.today||[]).map(normName));
@@ -2872,7 +2898,7 @@ function renderKitchen(){
     body = `<div class="panel">
       <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Despensa</h2>${(pantry.items||[]).length?`<button class="linkbtn" data-action="pEdit">${k.pantryEdit?"Listo":"Editar"}</button>`:""}</div>
       <p class="small muted" style="margin:8px 0 10px">${k.pantryEdit ? "Cambiá la frecuencia, mandá algo a la lista de compras o quitalo." : "Tocá lo que tenés hoy: las ideas usan eso más lo que siempre tenés."}</p>
-      <div class="irow"><input type="text" id="pAdd" placeholder="Agregar: trucha, kale, ricota" autocomplete="off"><select id="pAddTier" aria-label="Frecuencia">${TIERS.map(([t,l])=>`<option value="${t}" ${t==="seguido"?"selected":""}>${l}</option>`).join("")}</select></div>
+      <div class="irow"><input type="text" id="pAdd" placeholder="Agregar: tomate, arroz, yogur" autocomplete="off"><select id="pAddTier" aria-label="Frecuencia">${TIERS.map(([t,l])=>`<option value="${t}" ${t==="seguido"?"selected":""}>${l}</option>`).join("")}</select></div>
       <div class="row" style="margin-top:6px"><button class="btn" data-action="pAdd">Agregar</button>${(pantry.today||[]).length && !k.pantryEdit?`<button class="linkbtn" data-action="pClearToday">Limpiar "hoy tengo" (${pantry.today.length})</button>`:""}</div>
       ${(pantry.items||[]).length ? groups : `<div class="empty">Vacía. <button class="linkbtn" data-action="pSeed">Cargar básicos de tu guía</button> y después ajustalos.</div>`}
     </div>`;
@@ -2902,7 +2928,7 @@ function renderKitchen(){
     const byCat = CAT_ORDER.map(c=>[c, open.filter(x=>x.cat===c)]).filter(([,xs])=>xs.length);
     body = `<div class="panel">
       <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Compras</h2>${open.length?`<button class="linkbtn" data-action="shopCopy">Copiar lista</button>`:""}</div>
-      <div class="irow" style="margin-top:10px"><input type="text" id="sAdd" placeholder="Agregar: salmón, kale, 1 docena de huevos" autocomplete="off"><button class="btn" data-action="sAdd">Agregar</button></div>
+      <div class="irow" style="margin-top:10px"><input type="text" id="sAdd" placeholder="Agregar: tomate, arroz, 1 docena de huevos" autocomplete="off"><button class="btn" data-action="sAdd">Agregar</button></div>
       ${byCat.length ? byCat.map(([c,xs])=>`<div class="pgroup"><h4>${c}</h4>${xs.map(x=>`<label class="shop-row"><input type="checkbox" data-shop="${x.id}"><span><b>${esc(x.name)}</b>${x.qty||x.src?`<small>${esc([x.qty, x.src].filter(Boolean).join(" · "))}</small>`:""}</span><button class="iconbtn" data-action="sDel" data-id="${x.id}" aria-label="Quitar ${esc(x.name)}">${IC.x}</button></label>`).join("")}</div>`).join("")
         : `<div class="empty">Lista vacía. Sumá faltantes desde una receta o una idea, o lo que se te acabó desde Despensa → Editar.</div>`}
       ${done.length ? `<div class="pgroup"><h4>Comprado <span class="muted">${done.length}</span></h4>${done.map(x=>`<label class="shop-row done"><input type="checkbox" data-shop="${x.id}" checked><span><b>${esc(x.name)}</b></span></label>`).join("")}<button class="linkbtn" data-action="sClearDone">Borrar comprados</button></div>` : ""}
@@ -3729,9 +3755,10 @@ const GENERIC_PANTRY = {
   seguido: ["Pollo","Carne vacuna","Pescado","Queso","Tomate","Lechuga","Zanahoria","Zapallito","Palta","Banana","Manzana","Avena","Lentejas"],
   aveces: ["Hongos","Espinaca","Brócoli","Garbanzos","Batata","Frutos rojos"]
 };
-const pantrySeed = () => guide.pantry || GENERIC_PANTRY;
-const DISCLAIMER = `Nutribalance es una herramienta personal en prueba. No es consejo médico ni nutricional: los valores son estimaciones de Claude y el puntaje es un criterio de la app, no un diagnóstico. Si tenés una condición de salud, seguí las indicaciones de tu profesional.
-Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco Fernando. Lo que mandes con "Enviar feedback" sí le llega a él, junto con la versión de la app y la pantalla en la que estabas.`;
+const pantrySeed = () => Object.fromEntries(Object.entries(guide.pantry || GENERIC_PANTRY).map(([t, names])=>[t, names.filter(foodAllowed)]));
+const ADMIN = "quien administra Nutribalance";   // who reads feedback
+const DISCLAIMER = `Nutribalance está en prueba. No es consejo médico ni nutricional: los valores son estimaciones de Claude y el puntaje es un criterio de la app, no un diagnóstico. Si tenés una condición de salud, seguí las indicaciones de tu profesional.
+Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco ${ADMIN}. Lo que mandes con "Enviar feedback" sí le llega, junto con la versión de la app y la pantalla en la que estabas.`;
 function newIntake(){
   const prev = intake ? clone(intake) : null;
   const x = prev || {goal:"", style:"", excl:[], extra:"", weight:"", meals:"3", fish:"2", bed:"23:30", ctx:context||""};
@@ -3758,7 +3785,7 @@ function renderGate(){
     root.innerHTML = shell("Enviar feedback", `<div class="row" style="justify-content:space-between"><h3>Enviar feedback</h3><button class="linkbtn" data-action="gateClose">Cerrar</button></div>
       <div class="seg" role="group" aria-label="Tipo">${K.map(([k,l])=>`<button data-action="fbKind" data-k="${k}" aria-pressed="${g.kind===k}">${l}</button>`).join("")}</div>
       <textarea id="fbText" maxlength="2000" placeholder="${g.kind==="bug"?"Qué hiciste, qué esperabas y qué pasó":g.kind==="idea"?"Qué te gustaría que haga la app":"Qué no se entiende y dónde"}">${esc(g.text)}</textarea>
-      <p class="small muted" style="margin:0">Le llega a Fernando con la versión (${APP_VERSION}) y la pantalla en la que estás. No incluye tus comidas.</p>
+      <p class="small muted" style="margin:0">Le llega a ${ADMIN} con la versión (${APP_VERSION}) y la pantalla en la que estás. No incluye tus comidas.</p>
       <div class="row"><button class="btn primary" data-action="fbSend" ${g.busy?"disabled":""}>${g.busy?"Enviando…":"Enviar"}</button><span class="small muted" role="status" id="fbStatus">${esc(g.status)}</span></div>`);
     return;
   }
@@ -3785,6 +3812,7 @@ function renderGate(){
         <label class="f">Comidas por día<select id="gMeals">${[2,3,4,5,6].map(n=>`<option ${String(n)===String(x.meals)?"selected":""}>${n}</option>`).join("")}</select></label>
         <label class="f">Pescado por semana<input type="number" inputmode="numeric" id="gFish" min="0" max="14" value="${esc(x.fish)}"></label>
         <label class="f">Hora de dormir<input type="time" id="gBed" value="${esc(x.bed)}"></label>
+        <label class="f">Cocinás para (personas)<input type="number" inputmode="numeric" id="gHouse" min="1" max="12" value="${esc(x.household||"1")}"></label>
       </div>
       <p class="small muted" style="margin:0">El peso solo se usa para calcular tu objetivo de proteína. Sin peso, se usan 110 g por día.</p></div>
     <div class="stack"><div class="gq">6. Reglas que querés seguir (opcional)</div>
@@ -3801,7 +3829,7 @@ function readIntakeInputs(){
   const x = g.x, v = id => $(id)?.value;
   if ($("#gConsent")) g.consent = $("#gConsent").checked;
   x.extra = (v("#gExtra") ?? x.extra) || ""; x.weight = v("#gWeight") ?? x.weight; x.meals = v("#gMeals") ?? x.meals;
-  x.fish = v("#gFish") ?? x.fish; x.bed = v("#gBed") ?? x.bed; x.ctx = (v("#gCtx") ?? x.ctx) || "";
+  x.fish = v("#gFish") ?? x.fish; x.bed = v("#gBed") ?? x.bed; x.household = v("#gHouse") ?? x.household; x.ctx = (v("#gCtx") ?? x.ctx) || "";
   x.rules = {...(x.rules||{}), window: v("#gWindow") ?? x.rules?.window ?? ""};
 }
 async function saveIntake(){
@@ -3829,7 +3857,7 @@ async function sendFeedback(){
   try{
     await db.collection("feedback/"+uid+"/items").add(row);
     try{ await db.doc("feedback/"+uid).set({last:at, ver:APP_VERSION}); }catch{}
-    closeGate(); showToast("Gracias. Le llegó a Fernando.");
+    closeGate(); showToast("Gracias. Lo recibimos.");
   }catch(e){ g.busy = false; g.status = "No se pudo enviar ("+(e?.code||"error")+"). Probá de nuevo en un rato."; renderGate(); }
 }
 let inbox = null;
