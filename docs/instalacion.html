@@ -1,0 +1,176 @@
+<title>Instalar Nutribalance</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap">
+<style>
+/* Layout: one reading column, a numbered first-time path, then one card per device. Tokens follow the app's DESIGN.md ("La balanza"). */
+:root{
+  --bg:#FFFFFF; --surface:#FFFFFF; --field:#F4F7F5; --ink:#17201C; --muted:#5B6862; --rule:#E3E8E5;
+  --accent:#1F6B4A; --accent-ink:#FFFFFF; --tint:#EAF4EE; --warn:#B07D12; --warn-tint:#F8F1E2;
+  --shadow:0 1px 2px rgba(16,32,24,.06),0 6px 16px rgba(16,32,24,.06);
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible Next",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible Next",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1412; --surface:#171E1B; --field:#1E2723; --ink:#E3EAE6; --muted:#8C9993; --rule:#2A3430;
+  --accent:#4FB585; --accent-ink:#0B1410; --tint:#1B2E25; --warn:#E2B23F; --warn-tint:#2B261A;
+  --shadow:0 1px 2px rgba(0,0,0,.4); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1412; --surface:#171E1B; --field:#1E2723; --ink:#E3EAE6; --muted:#8C9993; --rule:#2A3430;
+  --accent:#4FB585; --accent-ink:#0B1410; --tint:#1B2E25; --warn:#E2B23F; --warn-tint:#2B261A;
+  --shadow:0 1px 2px rgba(0,0,0,.4); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:17px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+.wrap{max-width:720px;margin:0 auto;padding-block:40px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:40px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.015em}
+h1{font-size:clamp(34px,7vw,46px);font-weight:800;line-height:1.05}
+h2{font-size:26px;font-weight:700;line-height:1.15}
+h3{font-size:19px;font-weight:700;line-height:1.25}
+p{margin:0}
+.muted{color:var(--muted)}
+a{color:var(--accent);font-weight:700;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;flex-direction:column;gap:12px}
+.lede{font-size:19px;color:var(--muted);max-width:56ch}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.jump a{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid var(--rule);border-radius:14px;background:var(--field);color:var(--ink);text-decoration:none;font-weight:700;font-size:15px}
+section{display:flex;flex-direction:column;gap:16px}
+.needs{display:grid;gap:12px}
+.need{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start}
+.need svg{width:28px;height:28px;color:var(--accent)}
+.need b{display:block}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;counter-reset:s}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:40px 1fr;gap:14px;align-items:start;background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+.steps>li::before{content:counter(s);display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font:800 20px var(--display)}
+.steps>li>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.device{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}
+.device ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px}
+.device ol li::marker{font-weight:700;color:var(--accent)}
+.kbd{font-weight:700;white-space:nowrap}
+.note{background:var(--tint);border-radius:14px;padding:12px 14px;font-size:15px}
+.note.warn{background:var(--warn-tint)}
+.note b{color:var(--ink)}
+.copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--field);border:1px solid var(--rule);border-radius:14px;padding:8px 8px 8px 14px}
+.copy code{font:700 16px/1.3 ui-monospace,Menlo,monospace;flex:1;min-width:0;overflow-wrap:anywhere}
+.copy button{min-height:40px;padding:8px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:700 15px var(--body);cursor:pointer}
+.faq{display:flex;flex-direction:column;gap:10px}
+.faq details{border:1px solid var(--rule);border-radius:16px;background:var(--surface);padding:0 16px}
+.faq summary{cursor:pointer;list-style:none;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";flex:none;width:9px;height:9px;border-right:2.2px solid var(--muted);border-bottom:2.2px solid var(--muted);transform:rotate(45deg) translate(-3px,-3px)}
+.faq details[open] summary::after{transform:rotate(-135deg)}
+.faq details>p{padding:0 0 14px;color:var(--muted)}
+footer{border-top:1px solid var(--rule);padding-top:20px;display:flex;flex-direction:column;gap:10px;font-size:15px;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+
+<main class="wrap">
+  <header>
+    <h1>Instalar Nutribalance</h1>
+    <p class="lede">Nutribalance es un registro de comidas con puntaje: anotás lo que comiste y te dice, sin vueltas, cómo te fue. Corre dentro de claude.ai. Con esta guía entrás por primera vez y la dejás como ícono en tu teléfono, en unos cinco minutos.</p>
+    <nav class="jump" aria-label="Ir a tu dispositivo">
+      <a href="#iphone-safari">iPhone con Safari</a>
+      <a href="#iphone-chrome">iPhone con Chrome</a>
+      <a href="#android">Android</a>
+      <a href="#compu">Computadora</a>
+    </nav>
+  </header>
+
+  <section aria-labelledby="h-antes">
+    <h2 id="h-antes">Antes de empezar</h2>
+    <div class="needs">
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+        <p><b>Una cuenta de Claude.</b> La creás gratis en claude.ai. Con la gratuita podés entrar; todavía no confirmamos si alcanza para reconocer comidas por texto o foto.</p>
+      </div>
+      <div class="need">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+        <p><b>La invitación por email.</b> Te llega al correo con el que vas a entrar. Sin invitación, el link no abre.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-primera">
+    <h2 id="h-primera">La primera vez</h2>
+    <ol class="steps">
+      <li><div><h3>Abrí la invitación</h3><p class="muted">Tocá el link del email e iniciá sesión en Claude con la misma cuenta a la que te llegó la invitación.</p></div></li>
+      <li><div><h3>Aceptá el aviso y armá tu perfil</h3><p class="muted">Son dos minutos: qué buscás, cómo comés, qué tenés que cuidar, alergias y tu rutina. Todo se puede cambiar después en Ajustes.</p></div></li>
+      <li><div><h3>Registrá tu primera comida</h3><p class="muted">Tocá <span class="kbd">+</span>, escribí lo que comiste o sacale una foto, ajustá las porciones y tocá <span class="kbd">Guardar</span>. La primera vez Claude te pide permiso: corre con tu cuenta.</p></div></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-icono">
+    <h2 id="h-icono">Dejala como ícono</h2>
+    <p class="muted">Así la abrís como cualquier app, sin buscar el email. Elegí tu caso.</p>
+
+    <article class="device" id="iphone-safari">
+      <h3>iPhone con Safari</h3>
+      <ol>
+        <li>Abrí el link de la invitación en <b>Safari</b> y esperá a que cargue la app.</li>
+        <li>Tocá <span class="kbd">Compartir</span> (el cuadrado con la flecha hacia arriba).</li>
+        <li>Elegí <span class="kbd">Agregar a pantalla de inicio</span>.</li>
+        <li>Ponele de nombre <b>Nutribalance</b>. Si aparece <span class="kbd">Abrir como app web</span>, dejalo activado.</li>
+        <li>Tocá <span class="kbd">Agregar</span>.</li>
+      </ol>
+      <p class="note">La primera vez que lo abras desde el ícono, puede pedirte iniciar sesión en Claude de nuevo. Tus comidas no se pierden: están en tu cuenta.</p>
+    </article>
+
+    <article class="device" id="iphone-chrome">
+      <h3>iPhone con Chrome, o si el link te abre la app de Claude</h3>
+      <p class="muted">Si tenés la app de Claude instalada, el iPhone le manda los links de claude.ai. Funciona igual ahí, pero sin un ícono propio. Para tenerlo, armá un atajo que abra Chrome directo:</p>
+      <ol>
+        <li>Abrí la app <b>Atajos</b> y creá un atajo nuevo.</li>
+        <li>Agregá la acción <span class="kbd">Abrir URL</span>.</li>
+        <li>Pegá el link de tu invitación y cambiá el comienzo <span class="kbd">https://</span> por:
+          <div class="copy" style="margin-top:8px"><code id="scheme">googlechromes://</code><button type="button" id="copyBtn">Copiar</button></div>
+        </li>
+        <li>En los detalles del atajo, tocá <span class="kbd">Agregar a pantalla de inicio</span>, ponele de nombre <b>Nutribalance</b> y elegí un ícono.</li>
+      </ol>
+      <p class="note">El link de tu invitación es personal: funciona como una llave para entrar. No lo compartas.</p>
+    </article>
+
+    <article class="device" id="android">
+      <h3>Android</h3>
+      <ol>
+        <li>Abrí el link de la invitación en <b>Chrome</b>.</li>
+        <li>Tocá el menú <span class="kbd">⋮</span> (arriba a la derecha).</li>
+        <li>Elegí <span class="kbd">Agregar a la pantalla principal</span> o <span class="kbd">Instalar app</span>, según tu versión.</li>
+        <li>Confirmá con <span class="kbd">Agregar</span>.</li>
+      </ol>
+      <p class="note warn"><b>Si se abre la app de Claude:</b> en los Ajustes del teléfono, buscá la app Claude y, en la parte de abrir links de forma predeterminada, desactivá que abra los links de claude.ai. El nombre exacto de la opción cambia según la marca del teléfono.</p>
+    </article>
+
+    <article class="device" id="compu">
+      <h3>Computadora</h3>
+      <p class="muted">Abrí el link de la invitación en el navegador y guardalo en favoritos. En Chrome también podés crear un acceso directo desde el menú <span class="kbd">⋮</span> (en la parte de guardar y compartir) para que se abra en su propia ventana.</p>
+    </article>
+  </section>
+
+  <section aria-labelledby="h-faq">
+    <h2 id="h-faq">Si algo no anda</h2>
+    <div class="faq">
+      <details><summary>El link dice que no tengo acceso</summary><p>Revisá que hayas iniciado sesión en Claude con el mismo email al que llegó la invitación. Si es otra cuenta, cerrá sesión y entrá con la correcta. Si nunca te llegó la invitación, pedila de nuevo.</p></details>
+      <details><summary>Aparece "No se pudo guardar"</summary><p>Para guardar tus comidas, la invitación tiene que incluir permiso de edición. Si te pasa siempre, avisá a quien te invitó para que lo revise.</p></details>
+      <details><summary>El ícono me pide iniciar sesión otra vez</summary><p>Es normal la primera vez en iPhone: el ícono guarda su propia sesión, separada de Safari. Iniciá sesión una vez y queda.</p></details>
+      <details><summary>No reconoce mi comida o tarda mucho</summary><p>El reconocimiento usa Claude con tu cuenta. Si tu plan no lo permite o se cortó la conexión, podés cargar la comida eligiéndola de la lista o con "Carga manual".</p></details>
+    </div>
+  </section>
+
+  <footer>
+    <p><b style="color:var(--ink)">Tus datos.</b> Tus comidas, tu perfil y tu historial quedan en tu espacio privado: no los ve nadie más, tampoco quien administra la app. Lo que mandes con "Enviar feedback" sí lo lee.</p>
+    <p><b style="color:var(--ink)">Para avisar de un problema o dar una idea,</b> tocá el globo de diálogo arriba, al lado del nombre, o "Enviar feedback" al final de Ajustes. También podés abrir un issue en <a href="https://github.com/fertau/Nutri.balance/issues" target="_blank" rel="noopener">GitHub</a>.</p>
+    <p>Nutribalance no es consejo médico ni nutricional: los valores son estimaciones y el puntaje es un criterio de la app. Si tenés una condición de salud, seguí las indicaciones de tu profesional.</p>
+  </footer>
+</main>
+
+<script>
+(function(){
+  const btn = document.getElementById('copyBtn'), code = document.getElementById('scheme');
+  btn.addEventListener('click', function(){
+    const done = () => { btn.textContent = 'Copiado'; setTimeout(() => { btn.textContent = 'Copiar'; }, 1600); };
+    const select = () => { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Seleccionado'; };
+    try { navigator.clipboard.writeText(code.textContent).then(done, select); } catch(e){ select(); }
+  });
+})();
+</script>
