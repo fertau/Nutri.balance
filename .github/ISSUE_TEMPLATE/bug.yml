@@ -1,0 +1,34 @@
+name: Algo falla
+description: La app hace algo que no debería, o no hace algo que debería.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué hiciste
+      description: Los pasos, en orden.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Qué esperabas que pasara
+    validations:
+      required: true
+  - type: textarea
+    id: paso
+    attributes:
+      label: Qué pasó
+      description: Si podés, pegá una captura.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Está al final de Ajustes (por ejemplo, v0.32).
+  - type: dropdown
+    id: dispositivo
+    attributes:
+      label: Dónde
+      options: ["Celular (app de Claude)", "Celular (navegador)", "Computadora (app de Claude)", "Computadora (navegador)"]

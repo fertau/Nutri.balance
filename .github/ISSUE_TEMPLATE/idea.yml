@@ -1,0 +1,15 @@
+name: Idea
+description: Algo que te gustaría que la app haga o haga distinto.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Qué te gustaría
+    validations:
+      required: true
+  - type: textarea
+    id: para
+    attributes:
+      label: Para qué lo usarías
+      description: La situación concreta en la que te haría falta.

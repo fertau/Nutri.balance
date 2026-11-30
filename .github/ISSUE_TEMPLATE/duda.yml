@@ -1,0 +1,17 @@
+name: No entiendo
+description: Algo de la app no se entiende o confunde.
+labels: ["question"]
+body:
+  - type: input
+    id: donde
+    attributes:
+      label: Dónde
+      description: Pantalla o parte de la app.
+    validations:
+      required: true
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué no se entiende
+    validations:
+      required: true
