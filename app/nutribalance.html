@@ -121,16 +121,13 @@ label.f input,label.f select{color:var(--ink);width:100%}
 .mtxt{display:flex;flex-direction:column;min-width:0}
 .mtxt .title{font-weight:600;font-size:15px;line-height:1.3}
 .mtxt .sub{font-size:12px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
-.pips{display:inline-flex;gap:5px;flex:none;padding:0 3px 3px 0}
+.pips{display:inline-flex;gap:3px;flex:none}
 .pip{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;flex:none}
 .pip svg{width:12px;height:12px}
 @media (max-width:359px){.mtxt .sub .t{display:none}.pip{width:18px;height:18px}.pip svg{width:11px;height:11px}}
-.pip{position:relative}
-.pip.p-good{background:var(--good);color:var(--on-score)}
-.pip.p-mid{background:color-mix(in srgb,var(--mid) 16%,var(--surface));color:var(--mid);box-shadow:inset 0 0 0 1.5px var(--mid)}
-.pip.p-bad{background:color-mix(in srgb,var(--bad) 12%,var(--surface));color:var(--bad);box-shadow:inset 0 0 0 1.5px var(--bad)}
-.pip i{position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;display:grid;place-items:center;font:800 8px/1 var(--sans);font-style:normal;color:#fff;box-shadow:0 0 0 1.5px var(--surface)}
-.pip.p-good i{background:var(--good)} .pip.p-mid i{background:var(--mid)} .pip.p-bad i{background:var(--bad)}
+.pip.p-good{background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)}
+.pip.p-mid{background:color-mix(in srgb,var(--mid) 18%,var(--surface));color:var(--mid)}
+.pip.p-bad{background:color-mix(in srgb,var(--bad) 15%,var(--surface));color:var(--bad)}
 .v-good{color:var(--good);font-weight:700} .v-mid{color:var(--mid);font-weight:700} .v-bad{color:var(--bad);font-weight:700} .v-na{color:var(--muted)}
 .chev svg{width:18px;height:18px;color:var(--muted);transition:transform .15s}
 .meal.open .chev svg{transform:rotate(180deg)}
@@ -2161,7 +2158,7 @@ function insightView(a, e, ctx={}, opts={}){
   const tw = 100;
   const NAMES = {natural:"Ingredientes", gl:"Glucosa", protein:"Proteína", fiber:"Fibra", fat:"Grasa"};
   const bars = e.parts.map(p=>{ const max=p.w/tw*100, pct=Math.round(p.s*100); const col = pct>=80?"var(--good)":pct>=50?"var(--mid)":"var(--bad)";
-    return `<div class="cbar"><span class="cbar-l">${PIP[p.key] ? `<span class="pip p-${p.s>=0.8?"good":p.s>=0.5?"mid":"bad"}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${PIP[p.key][1]}</svg><i>${PIP_MARK[p.s>=0.8?"good":p.s>=0.5?"mid":"bad"]}</i></span>` : ""}${NAMES[p.key]||p.label}</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="num">${r0(p.pts)}/${r0(max)}</span></div>`; }).join("");
+    return `<div class="cbar"><span class="cbar-l">${PIP[p.key] ? `<span class="pip p-${p.s>=0.8?"good":p.s>=0.5?"mid":"bad"}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${PIP[p.key][1]}</svg></span>` : ""}${NAMES[p.key]||p.label}</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="num">${r0(p.pts)}/${r0(max)}</span></div>`; }).join("");
   const imp = ctx.date ? dayImpact(a, ctx.date, ctx.id) : null;
   const top = ins.worst[0], restWorst = ins.worst.slice(1);
   return `<div class="insight">
@@ -3597,12 +3594,11 @@ const PIP = {
   fiber:["Fibra", '<path d="M12 21V5"/><path d="M12 9c-3 0-5-2-5-4 3 0 5 2 5 4zM12 9c3 0 5-2 5-4-3 0-5 2-5 4zM12 15c-3 0-5-2-5-4 3 0 5 2 5 4zM12 15c3 0 5-2 5-4-3 0-5 2-5 4z"/>'],
   fat:["Grasa", '<path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/>']
 };
-const PIP_MARK = {good:"✓", mid:"!", bad:"✕"};
 function pips(e){
   if (e?.status!=="scored") return "";
   return `<span class="pips">${e.parts.filter(p=>PIP[p.key]).map(p=>{ const k = p.s>=0.8 ? "good" : p.s>=0.5 ? "mid" : "bad", [l, d] = PIP[p.key];
     const word = k==="good" ? "bien" : k==="mid" ? "a medias" : "por mejorar";
-    return `<span class="pip p-${k}" role="img" aria-label="${l}: ${word}" title="${l}: ${word}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg><i aria-hidden="true">${PIP_MARK[k]}</i></span>`; }).join("")}</span>`;
+    return `<span class="pip p-${k}" role="img" aria-label="${l}: ${word}" title="${l}: ${word}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg></span>`; }).join("")}</span>`;
 }
 function vClass(score){ return score==null ? "na" : score>=80 ? "good" : score>=65 ? "mid" : "bad"; }
 // 0-100 ruler: bands follow cls() (red under 65, amber 65-79, green 80+); marks = other scores to dot below it
