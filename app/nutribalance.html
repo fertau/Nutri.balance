@@ -75,7 +75,10 @@ label.f input,label.f select{color:var(--ink);width:100%}
 
 /* hero */
 .hero{display:flex;flex-direction:column;gap:10px}
-.dayx{margin-top:10px}
+.dayx{margin-top:6px}
+.dsum{margin:8px 0 0;font-size:14px}
+.sticky-act{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom,0px));z-index:2;background:var(--surface);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);margin-top:4px;flex-wrap:nowrap}
+.sticky-act .btn{white-space:nowrap}
 .dayx>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;font-weight:700;font-size:14px;color:var(--muted)}
 .dayx>summary::-webkit-details-marker{display:none}
 .dayx>summary::after{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px)}
@@ -1026,7 +1029,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.38";
+const APP_VERSION = "0.39";
 const CONSENT_V = 1;
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -2140,7 +2143,7 @@ function dayImpact(a, date, id){
 }
 const ICON_OK = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3L15 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_FIX = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5v6M10 14.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
-function insightView(a, e, ctx={}){
+function insightView(a, e, ctx={}, opts={}){
   if (e.status==="neutral") return `<p class="small muted">Menos de ${cfg.meal.neutralKcal} kcal: queda registrada pero no puntúa. Igual cuenta para alcohol, cafeína y horarios.</p>`;
   if (e.status==="incomplete") return breakdownTable(e);
   const v = verdict(e.score), ins = insights(a, e, ctx);
@@ -2149,18 +2152,23 @@ function insightView(a, e, ctx={}){
   const bars = e.parts.map(p=>{ const max=p.w/tw*100, pct=Math.round(p.s*100); const col = pct>=80?"var(--good)":pct>=50?"var(--mid)":"var(--bad)";
     return `<div class="cbar"><span>${NAMES[p.key]||p.label}</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="num">${r0(p.pts)}/${r0(max)}</span></div>`; }).join("");
   const imp = ctx.date ? dayImpact(a, ctx.date, ctx.id) : null;
-  const coach = a.coach_swap || a.coach_fact;
+  const top = ins.worst[0], restWorst = ins.worst.slice(1);
   return `<div class="insight">
     <div class="verdict"><span>${v.s}</span></div>
-    ${ins.best.length?`<div class="ilist good"><h4>Lo mejor</h4>${ins.best.map(x=>`<div class="it">${ICON_OK}<div><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div></div>`).join("")}</div>`:""}
-    ${ins.worst.length?`<div class="ilist fix"><h4>A mejorar</h4>${ins.worst.map(x=>`<div class="it">${ICON_FIX}<div><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div></div>`).join("")}</div>`
-      : `<div class="ilist good"><h4>A mejorar</h4><p class="small muted" style="margin:0">Nada relevante. Repetila.</p></div>`}
-    ${coach?`<div class="coach">${a.coach_swap?`<div><h4>Para la próxima</h4><p>${esc(a.coach_swap)}</p></div>`:""}${a.coach_fact?`<div><h4>¿Sabías que?</h4><p>${esc(a.coach_fact)}</p></div>`:""}</div>`:""}
-    ${imp?`<div class="impact"><h4>Tu día con esta comida</h4>
-      <div class="imp-row">${meter("Proteína", imp.protein, cfg.targets.protein, "g")}${meter("Fibra", imp.fiber, cfg.targets.fiber, "g")}</div>
-      <p class="small muted" style="margin:6px 0 0">${imp.intakes} de ${cfg.day.maxMeals} ingestas · ${imp.plants} plantas distintas hoy</p></div>`:""}
-    <div class="comp"><h4>Cómo se compone el score</h4>${bars}</div>
-    <details class="acct"><summary>Ver la cuenta</summary>${breakdownTable(e)}</details>
+    ${top ? `<div class="ilist fix"><div class="it">${ICON_FIX}<div><b>${esc(top.t)}</b><span>${esc(top.d)}</span></div></div></div>`
+      : `<div class="ilist good"><div class="it">${ICON_OK}<div><b>Nada importante a mejorar</b><span>Repetila.</span></div></div></div>`}
+    ${a.coach_swap?`<div class="coach"><div><h4>Para la próxima</h4><p>${esc(a.coach_swap)}</p></div></div>`:""}
+    <details class="acct"><summary>Ver análisis completo</summary><div class="insight" style="margin:0 0 6px">
+      ${ins.best.length?`<div class="ilist good"><h4>Lo mejor</h4>${ins.best.map(x=>`<div class="it">${ICON_OK}<div><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div></div>`).join("")}</div>`:""}
+      ${restWorst.length?`<div class="ilist fix"><h4>También a mejorar</h4>${restWorst.map(x=>`<div class="it">${ICON_FIX}<div><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div></div>`).join("")}</div>`:""}
+      ${a.coach_fact?`<div class="coach"><div><h4>¿Sabías que?</h4><p>${esc(a.coach_fact)}</p></div></div>`:""}
+      ${imp?`<div class="impact"><h4>Tu día con esta comida</h4>
+        <div class="imp-row">${meter("Proteína", imp.protein, cfg.targets.protein, "g")}${meter("Fibra", imp.fiber, cfg.targets.fiber, "g")}</div>
+        <p class="small muted" style="margin:6px 0 0">${imp.intakes} de ${cfg.day.maxMeals} ingestas · ${imp.plants} plantas distintas hoy</p></div>`:""}
+      <div class="comp"><h4>Cómo se compone el puntaje</h4>${bars}</div>
+      <div><h4>La cuenta</h4>${breakdownTable(e)}</div>
+      ${opts.extra||""}
+    </div></details>
   </div>`;
 }
 /* ---------- Composer sheet ---------- */
@@ -2751,7 +2759,7 @@ function renderReview(){
     <label class="f" style="margin-top:10px">Plantas distintas (separadas por coma)<input type="text" id="r_plants" value="${esc((a.plants||[]).join(", "))}"></label>
     </details>
     ${d.extras && extrasSummary(d.extras) && !d.extrasApplied ? `<label class="extras"><input type="checkbox" id="extrasChk" ${d.extrasOn?"checked":""}><span>También registro: ${esc(extrasSummary(d.extras))}</span></label>` : ""}
-    <div class="row"><button class="btn primary" data-action="saveDraft">${ICO.check}Guardar en ${SLOT[s.type].l.toLowerCase()}</button>${hasItems?`<button class="btn ghost" data-action="toPortions">Ajustar porciones</button>`:`<button class="btn ghost" data-action="backToText">${s.editing?"Descartar cambios":"Volver"}</button>`}</div>
+    <div class="row sticky-act"><button class="btn primary" data-action="saveDraft">${ICO.check}Guardar en ${SLOT[s.type].l.toLowerCase()}</button>${hasItems?`<button class="btn ghost" data-action="toPortions">Porciones</button>`:`<button class="btn ghost" data-action="backToText">${s.editing?"Descartar cambios":"Volver"}</button>`}</div>
     <div class="small muted" id="saveStatus" role="status"></div>
   </div>`;
   updateReviewScore();
@@ -3540,7 +3548,7 @@ function mealCard(m){
     <div class="mhead">
       <button class="mbody" data-action="toggleMeal" data-id="${m.id}" aria-expanded="${open}">
         ${e.status==="neutral" ? `<span class="score s-na">·</span>` : scoreChip(shown)}
-        <span class="mtxt"><span class="title">${esc(a.title || m.text || "Comida")}</span><span class="sub">${esc(m.time||"")} · <span class="${cls(shown).replace("s-","v-")}">${v}</span></span></span>
+        <span class="mtxt"><span class="title">${esc(a.title || m.text || "Comida")}</span><span class="sub">${esc(m.time||"")}${isNum(a.kcal)?` · ${r0(a.kcal)} kcal`:""}${stale?" · puntaje anterior":""}</span></span>
         <span class="chev">${IC.chev}</span>
       </button>
       <button class="more" data-action="menu" data-id="${m.id}" aria-label="Opciones de la comida" aria-expanded="${menu}">${IC.more}</button>
@@ -3552,12 +3560,12 @@ function mealCard(m){
            <button role="menuitem" class="danger" data-action="askDel" data-id="${m.id}">${IC.trash}<span>Borrar</span></button>`}
       </div>` : ""}
     </div>
-    <p class="gist">${esc(mealGist(a, e, ctx))}</p>
     ${st.lastEvaluated===m.id && ((m.base?.questions||[]).length || (a.items||[]).length) ? `<button class="linkbtn afinar" data-action="edit" data-id="${m.id}">Afinar porciones${(m.base?.questions||[]).length?" y preparación":""}</button>` : ""}
-    ${facts.length?`<div class="mfacts">${facts.map(f=>`<span>${f}</span>`).join("")}</div>`:""}
-    ${pills.length?`<div class="tags">${pills.join("")}</div>`:""}
     ${reactionBlock(m)}
-    ${open ? `<div class="mdetail">${insightView(a, e, ctx)}${m.text?`<p class="small muted" style="margin:10px 0 0">Registro: ${esc(m.text)}</p>`:""}${a.assumptions?`<p class="small muted" style="margin:4px 0 0">Supuestos: ${esc(a.assumptions)}</p>`:""}</div>` : ""}
+    ${open ? `<div class="mdetail">
+      ${facts.length?`<div class="mfacts">${facts.map(f=>`<span>${f}</span>`).join("")}</div>`:""}
+      ${pills.length?`<div class="tags">${pills.join("")}</div>`:""}
+      ${insightView(a, e, ctx, {extra: (m.text||a.assumptions) ? `${m.text?`<p class="small muted" style="margin:0">Registro: ${esc(m.text)}</p>`:""}${a.assumptions?`<p class="small muted" style="margin:4px 0 0">Supuestos: ${esc(a.assumptions)}</p>`:""}` : ""})}</div>` : ""}
   </article>`;
 }
 function meter(label, val, target, unit){
@@ -3604,12 +3612,15 @@ function renderDay(){
         ${cfg.day.windowPenalty>0 ? `<div class="meter"><div class="lbl"><span>Ventana</span><span class="num">${ds.win!=null?r1(ds.win/60)+" h":"–"} / ${cfg.day.windowHours} h</span></div></div>` : ""}
         <div class="meter"><div class="lbl"><span>Plantas</span><span class="num">${plants}</span></div></div>
       </div>
-    ${ds.notes ? `<div class="notes">${[["Comidas",ds.notes.comida,"promedio de lo que comiste"],["Calidad",ds.notes.calidad,"ingredientes dentro de la guía"],["Glucosa",ds.notes.glucosa,"carga glucémica"],["Estructura",ds.notes.estructura,"ingestas, horarios, alcohol"]].map(([l,v,t])=>`<div class="note" title="${t}"><b class="${cls(v).replace("s-","v-")}">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}</details>
-    ${ds.mods.length ? `<div class="mods">${ds.base!=null?`<span class="muted">Comidas ${r0(ds.base)} menos los descuentos del día:</span>`:""}${ds.mods.map(x=> x.pts ? `<span class="neg num">${r1(x.pts)} · ${esc(x.label)}</span>` : `<span class="muted">${esc(x.label)}</span>`).join("")}</div>`
-      : list.length ? "" : `<div class="mods muted">Sin registros. Un día vacío queda sin score: no se asume ayuno.</div>`}
+    ${ds.notes ? `<div class="notes">${[["Comidas",ds.notes.comida,"promedio de lo que comiste"],["Calidad",ds.notes.calidad,"ingredientes dentro de la guía"],["Glucosa",ds.notes.glucosa,"carga glucémica"],["Estructura",ds.notes.estructura,"ingestas, horarios, alcohol"]].map(([l,v,t])=>`<div class="note" title="${t}"><b class="${cls(v).replace("s-","v-")}">${v}</b><span>${l}</span></div>`).join("")}</div>` : ""}${ds.mods.length ? `<div class="mods">${ds.base!=null?`<span class="muted">Comidas ${r0(ds.base)} menos los descuentos del día:</span>`:""}${ds.mods.map(x=> x.pts ? `<span class="neg num">${r1(x.pts)} · ${esc(x.label)}</span>` : `<span class="muted">${esc(x.label)}</span>`).join("")}</div>` : ""}</details>
+    ${(()=>{ const neg = ds.mods.filter(x=>x.pts<0).sort((x,y)=>x.pts-y.pts);
+      if (!list.length) return `<p class="dsum muted">Sin registros todavía. Tocá + para empezar.</p>`;
+      if (!neg.length) return "";
+      const lbl = neg[0].label.split(" (")[0].toLowerCase();
+      return `<p class="dsum"><span class="neg num">${r1(neg.reduce((t,x)=>t+x.pts,0))}</span> en el día: ${esc(lbl)}${neg.length>1?` y ${neg.length-1} más`:""}</p>`; })()}
     ${(()=>{ const ss=slotState(st.day); const open=SLOTS.filter(x=>ss[x.k]==="open"); const closed = dayMeta[st.day]?.closed; const fast = ss.desayuno==="fast";
-      const cta = closed ? `<div class="closed-row"><span class="tag ok">Día cerrado</span><button class="linkbtn" data-action="openClose">Revisar</button></div>` : canClose(st.day) ? `<button class="btn primary closebtn" data-action="openClose">Cerrar el día · 30 segundos</button>` : "";
-      return `<div class="mods ${open.length?"muted":""}">${open.length || closed ? "" : `<span class="tag ok" style="align-self:flex-start">Día completo</span>`}${fast?`<span class="muted">Desayuno: ayuno detectado (primera comida después de las 12).</span>`:""}${cta}</div>`; })()}
+      const cta = closed ? `<div class="closed-row"><span class="tag ok">Día cerrado</span><button class="linkbtn" data-action="openClose">Revisar</button></div>` : canClose(st.day) ? `<button class="btn closebtn" data-action="openClose">Cerrar el día</button>` : "";
+      return `<div class="mods ${open.length?"muted":""}">${fast?`<span class="muted">Desayuno: ayuno detectado (primera comida después de las 12).</span>`:""}${cta}</div>`; })()}
     ${!(cfg.day.starchDinnerPenalty > 0) ? "" : (()=>{ const act=activityFor(st.day); const ws=act.workouts;
       const sub = act.source==="whoop" ? `Detectado en Whoop: ${ws.map(w=>`${esc(w.name)} ${w.start}${w.dur?` · ${r0(w.dur)} min`:""}${w.strain?` · strain ${r1(w.strain)}`:""}`).join("; ")}`
         : act.source==="manual" ? (ws.length ? `Marcado a mano. Whoop registró: ${ws.map(w=>esc(w.name)+" "+w.start).join("; ")}. <button class="linkbtn" data-action="autoAct">Usar Whoop</button>` : "Marcado a mano.")
