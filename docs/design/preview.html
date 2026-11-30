@@ -44,7 +44,7 @@ h2{font:700 22px/1.2 var(--display);margin:56px 0 16px;letter-spacing:-.01em}
 
 /* readout */
 .scard{border-radius:20px;padding:18px 18px 16px;border:1px solid color-mix(in srgb,currentColor 0%,transparent);display:flex;flex-direction:column;gap:6px}
-.scard.mid{background:color-mix(in srgb,var(--mid) 11%,var(--surface));border-color:color-mix(in srgb,var(--mid) 22%,var(--surface))} .scard.good{background:color-mix(in srgb,var(--good) 12%,var(--surface))} .scard.bad{background:color-mix(in srgb,var(--bad) 12%,var(--surface))}
+.scard.mid{background:color-mix(in srgb,var(--mid) 11%,var(--surface));border-color:color-mix(in srgb,var(--mid) 22%,var(--surface))} .scard.good{background:color-mix(in srgb,var(--good) 12%,var(--surface))} .scard.bad{background:color-mix(in srgb,var(--bad) 10%,var(--surface));border-color:color-mix(in srgb,var(--bad) 22%,var(--surface))}
 .scard .top{display:flex;align-items:baseline;gap:8px}
 .scard .of{font:700 15px var(--body);color:var(--muted)}
 .scard .tag{margin-left:auto;align-self:center;font:700 13px var(--body);border-radius:999px;padding:5px 11px;background:var(--surface);box-shadow:var(--shadow)}
@@ -142,13 +142,13 @@ details.acct .ticket{border-radius:0 0 16px 16px}
       <div class="phone">
         <div class="bar"><b>Almuerzo</b><span class="datepill">Hoy · 13:40</span></div>
         <div class="body">
-          <div class="scard mid">
-            <div class="top"><span class="n settle" style="color:var(--mid)">58</span><span class="of">de 100</span><span class="tag" style="color:var(--mid)">Intermedio</span></div>
+          <div class="scard bad">
+            <div class="top"><span class="n settle" style="color:var(--bad)">58</span><span class="of">de 100</span><span class="tag" style="color:var(--bad)">Para mejorar</span></div>
             <p class="verdict">Floja de proteína. El pan pesó más que el resto.</p>
             <p class="meta" style="margin:0">Milanesa con puré · 780 kcal</p>
           </div>
           <div class="beam" aria-label="58 de 100">
-            <div class="zones"><i style="width:40%;background:color-mix(in srgb,var(--bad) 45%,transparent)"></i><i style="width:35%;background:color-mix(in srgb,var(--mid) 45%,transparent)"></i><i style="width:25%;background:color-mix(in srgb,var(--good) 45%,transparent)"></i></div>
+            <div class="zones"><i style="width:65%;background:color-mix(in srgb,var(--bad) 45%,transparent)"></i><i style="width:15%;background:color-mix(in srgb,var(--mid) 45%,transparent)"></i><i style="width:20%;background:color-mix(in srgb,var(--good) 45%,transparent)"></i></div>
             <div class="ticks"></div>
             <div class="needle" style="left:58%"></div>
             <span class="lbl" style="left:0;transform:none">0</span><span class="lbl" style="left:50%">50</span><span class="lbl" style="left:100%;transform:translateX(-100%)">100</span>
@@ -179,7 +179,7 @@ details.acct .ticket{border-radius:0 0 16px 16px}
           <div class="dayhead">
             <div class="top"><span class="big" style="color:var(--mid)">71</span><span class="of" style="font:700 14px var(--body);color:var(--muted)">de 100 hoy</span></div><p class="verdict" style="font-size:17px;margin:6px 0 0">Buen día. La cena tardía restó 5.</p>
             <div class="beam" style="margin-top:8px">
-              <div class="zones"><i style="width:40%;background:color-mix(in srgb,var(--bad) 45%,transparent)"></i><i style="width:35%;background:color-mix(in srgb,var(--mid) 45%,transparent)"></i><i style="width:25%;background:color-mix(in srgb,var(--good) 45%,transparent)"></i></div>
+              <div class="zones"><i style="width:65%;background:color-mix(in srgb,var(--bad) 45%,transparent)"></i><i style="width:15%;background:color-mix(in srgb,var(--mid) 45%,transparent)"></i><i style="width:20%;background:color-mix(in srgb,var(--good) 45%,transparent)"></i></div>
               <div class="ticks"></div>
               <div class="needle" style="left:71%"></div>
               <i class="mk" style="left:88%"></i><i class="mk" style="left:58%"></i><i class="mk" style="left:74%"></i>
@@ -187,8 +187,8 @@ details.acct .ticket{border-radius:0 0 16px 16px}
             <div class="facts"><span>Proteína <b>96 / 110 g</b></span><span>Fibra <b>22 / 30 g</b></span><span>Plantas <b>7</b></span></div>
           </div>
           <div class="slot"><h3>Desayuno</h3><div class="meal"><span class="badge good">88</span><div><b>Huevos revueltos con palta</b><span>09:10 · 420 kcal</span></div></div></div>
-          <div class="slot"><h3>Almuerzo</h3><div class="meal"><span class="badge mid">58</span><div><b>Milanesa con puré</b><span>13:40 · 780 kcal</span></div></div></div>
-          <div class="slot"><h3>Cena</h3><div class="meal"><span class="badge good">74</span><div><b>Pollo al horno con verduras</b><span>23:05 · 610 kcal · tarde</span></div></div></div>
+          <div class="slot"><h3>Almuerzo</h3><div class="meal"><span class="badge bad">58</span><div><b>Milanesa con puré</b><span>13:40 · 780 kcal</span></div></div></div>
+          <div class="slot"><h3>Cena</h3><div class="meal"><span class="badge mid">74</span><div><b>Pollo al horno con verduras</b><span>23:05 · 610 kcal · tarde</span></div></div></div>
         </div>
         <span class="fab">+</span>
         <div class="nav"><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Día</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M10 20V6M15 20v-7M20 20V9"/></svg>Semana</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Historial</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M9 7c0-1 1-1.5 1-2.5M13 7c0-1 1-1.5 1-2.5"/></svg>Cocina</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Ajustes</span></div>
@@ -229,9 +229,9 @@ details.acct .ticket{border-radius:0 0 16px 16px}
     <div><i style="background:var(--ink)"></i><p>Texto</p></div>
     <div><i style="background:var(--muted)"></i><p>Secundario</p></div>
     <div><i style="background:var(--accent)"></i><p>Verde esmalte</p></div>
-    <div><i style="background:var(--good)"></i><p>Bueno (75+)</p></div>
-    <div><i style="background:var(--mid)"></i><p>Intermedio (40-74)</p></div>
-    <div><i style="background:var(--bad)"></i><p>Malo (0-39)</p></div>
+    <div><i style="background:var(--good)"></i><p>Verde (80+)</p></div>
+    <div><i style="background:var(--mid)"></i><p>Ámbar (65-79)</p></div>
+    <div><i style="background:var(--bad)"></i><p>Rojo (menos de 65)</p></div>
     <div><i style="background:var(--danger)"></i><p>Eliminar</p></div>
   </div>
   <div class="grid2" style="margin-top:20px">

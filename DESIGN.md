@@ -111,7 +111,7 @@ components:
 **Reference sites:** lifesum.com, foodnoms.com, cronometer.com, youate.com (revisadas el 2026-11-30).
 **Key characteristics:**
 - Limpia y moderna: fondo blanco, tarjetas con borde fino y sombra suave, bordes redondeados.
-- El número aparece primero, grande y en el color de su veredicto, con "de 100" y la etiqueta escritos; debajo, una sola frase.
+- El número aparece primero, grande y en el color de su veredicto, con "de 100" y la etiqueta del veredicto escritos; debajo, una sola frase.
 - Nada festeja: sin anillos para llenar, sin confeti, sin "¡vas bien!" después de un puntaje bajo.
 - Se entiende sin leer: íconos en pestañas y botones, y el color del botón dice qué hace.
 
@@ -120,7 +120,7 @@ components:
 **Strategy:** Restrained, con significado fijo. Cada color tiene un solo trabajo:
 - **Verde esmalte (`primary`):** guardar, aceptar, seguir; pestaña activa; foco.
 - **Rojo (`danger`):** eliminar o descartar. Nunca para otra cosa.
-- **Verde, ámbar y rojo de veredicto (`success`, `warning`, `error`):** solo en puntajes y avisos. Bueno de 75 a 100, intermedio de 40 a 74, malo de 0 a 39 (los cortes del puntaje).
+- **Verde, ámbar y rojo de veredicto (`success`, `warning`, `error`):** solo en puntajes y avisos. Verde de 80 a 100, ámbar de 65 a 79, rojo por debajo de 65: los mismos cortes que ya usa la app (`cls()`), con las etiquetas de `verdict()`: "Excelente" (90+), "Muy buena", "Aceptable", "Para mejorar".
 - **Neutros:** fondo y tarjetas blancos; campos en `field`; bordes en `rule`.
 
 **Light or dark:** sigue al dispositivo. La app se usa de día en la mesa y de noche en la cama, así que los dos modos son de primera. En oscuro la jerarquía se mantiene con tres niveles (fondo, superficie, campo) en lugar de invertir grises, y los colores suben de luminosidad para mantener el contraste.
@@ -154,7 +154,7 @@ Radios: 12 px etiquetas de puntaje, 14 px botones y campos, 16 px tarjetas, 20 p
 ## Components
 
 - **Botones (el color dice qué hace):** principal verde para guardar, aceptar o seguir; peligro rojo solo para eliminar o descartar; secundario blanco con borde para alternativas; fantasma sin fondo para cancelar o volver. Llevan ícono cuando la acción lo tiene (✓ guardar, papelera eliminar, flecha seguir). Mínimo 48 px de alto. Foco visible: contorno de 2 px en `primary` separado 2 px. Deshabilitado: 50 % de opacidad. Eliminar siempre pide confirmación con "Eliminar" en rojo junto a "Cancelar".
-- **Tarjeta de puntaje:** fondo teñido con el veredicto, número grande en su color, "de 100" al lado y la etiqueta del veredicto ("Intermedio") en una píldora blanca; debajo, la frase y una línea de datos. Sin dato: "–" en `text-muted` y la frase explica qué falta.
+- **Tarjeta de puntaje:** fondo teñido con el veredicto, número grande en su color, "de 100" al lado y la etiqueta del veredicto ("Aceptable") en una píldora blanca; debajo, la frase y una línea de datos. Sin dato: "–" en `text-muted` y la frase explica qué falta.
 - **Frase de veredicto:** una sola oración que dice qué pasó y qué pesó ("Floja de proteína. El pan pesó más que el resto."). Sin culpa y sin festejo.
 - **Regla 0-100:** pista de 8 px redondeada en tres tramos de color de veredicto, aguja circular blanca con borde de 3 px, números 0, 50 y 100 debajo. En el día, un punto por cada comida.
 - **Ver la cuenta:** plegado por defecto. Al abrir: alimentos con su cantidad, separador punteado, reglas con signo (+ en verde, − en rojo), separador y TOTAL.
@@ -189,4 +189,5 @@ Radios: 12 px etiquetas de puntaje, 14 px botones y campos, 16 px tarjetas, 20 p
 | 2026-11-30 | Puntaje en Bricolage 800, no en tipografía de puntos | El dueño descartó la tipografía de puntos (Doto); así la app usa dos familias. |
 | 2026-11-30 | Atkinson Hyperlegible Next reemplaza a Figtree e IBM Plex Mono | Legibilidad con poca luz y cifras tabulares en una sola familia. |
 | 2026-11-30 | Tarjeta teñida en vez de visor hundido; íconos; 48 px | El dueño pidió un aspecto más moderno e intuitivo. |
+| 2026-11-30 | Cortes de color 80/65, como el puntaje | La primera versión del documento decía 75/40 por error; manda lo que ya usa la app. |
 | 2026-11-30 | Fondo blanco, sombra suave, botones por color de acción | El dueño no quería el fondo grisáceo y pidió que el color del botón diga qué hace (verde guardar, rojo eliminar). |

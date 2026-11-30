@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.35 — 2026-11-30
+
+Nuevo diseño, según `DESIGN.md` ("La balanza"):
+
+- Fondo blanco, tarjetas con borde fino y sombra suave, bordes más redondeados.
+- Tipografías: Bricolage Grotesque para títulos y el número del puntaje; Atkinson Hyperlegible Next para el texto y los números chicos. Salen Figtree e IBM Plex Mono.
+- El día y el resultado de cada comida muestran el puntaje en una tarjeta teñida con su color, con "de 100" y la etiqueta del veredicto. El anillo del día pasa a ser una regla de 0 a 100 con un punto por comida.
+- "Ver cálculo detallado" pasa a "Ver la cuenta", plegado.
+- Botones según lo que hacen: verde para guardar o seguir, rojo para borrar (con confirmación), blanco con borde para alternativas. Íconos en las acciones principales; zonas táctiles de 48 px.
+- Sin bordes de color a un costado: los bloques destacados usan un fondo teñido.
+
 ## 0.34 — 2026-11-30
 
 Primera versión pensada para terceros: nada del código depende de una persona.
