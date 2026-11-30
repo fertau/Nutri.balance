@@ -2057,7 +2057,7 @@ function renderPortions(){
     <div class="irow2">${i && !isFatItem(i) ? `<button class="linkbtn danger" data-action="itemRemove" data-i="${ix}">Quitar: no iba</button>` : "<span></span>"}<span class="small muted" role="status">${esc(s.itemMsg||"")}</span></div>
   </div>`;
   const secsUsed = [...new Set(a.items.filter(i=>!i.removed).map(i=>i.sec||"principal"))];
-  const showSec = s.mode!=="lib" && secsUsed.length > 1 && a.items.some(i=>i.sec);
+  const showSec = s.mode!=="lib" && !lightMeal(s) && secsUsed.length > 1 && a.items.some(i=>i.sec);
   const order = a.items.map((i,ix)=>ix).sort((x,y)=> showSec ? (SECS.findIndex(z=>z[0]===(a.items[x].sec||"principal")) - SECS.findIndex(z=>z[0]===(a.items[y].sec||"principal"))) || x-y : x-y);
   let lastSec = null;
   const rows = order.map(ix=>{ const i = a.items[ix]; const sh = showSec && (i.sec||"principal")!==lastSec ? `<div class="pk-secrow">${SEC_L[i.sec||"principal"]}</div>` : ""; lastSec = i.sec||"principal"; return sh + rowHTML(i, ix); }).join("");
@@ -2321,6 +2321,8 @@ function renderChips(){
 /* ---------- Selector de comidas (catálogo propio + secciones) ---------- */
 const SECS = [["entrada","Entrada"],["principal","Principal"],["postre","Postre"],["bebida","Bebida"]];
 const SEC_L = Object.fromEntries(SECS);
+// breakfast and merienda are one plate: no entrada / principal / postre / bebida split
+const lightMeal = s => s && (s.type==="desayuno" || s.type==="merienda");
 const capFirst = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function cleanName(n){
   return String(n||"").replace(/\(.*?\)/g, "")
@@ -2414,6 +2416,7 @@ function buildCatalog(type){
   return [...map.values()].map(e=>({...e, name: catMeta.names?.[e.key] || e.name, rank: e.nType*3 + e.n}));
 }
 const PICK_SEED_ALL = {postre:["Fruta fresca","Yogur natural","Chocolate amargo","Frutos secos"], bebida:["Agua","Agua con gas","Café","Vino tinto","Cerveza"], entrada:["Ensalada verde","Palta","Aceitunas","Queso duro"], principal:[]};
+PICK_SEED_ALL.liviana = ["Café con leche","Tostadas","Huevos","Yogur natural","Fruta fresca","Queso","Frutos secos","Mate"];
 const PICK_SEED = PICK_SEED_ALL;
 function catalogFor(s){ if (!s._cat || s._catType!==s.type){ s._cat = buildCatalog(s.type); s._catType = s.type; } return s._cat; }
 function guessSec(e, s){ const top = Object.entries(e.secs||{}).sort((a,b)=>b[1]-a[1])[0]; return top ? top[0] : (e.gsec || s.sec || "principal"); }
@@ -2432,11 +2435,11 @@ function renderPick(listOnly){
     list = libs.map(f=>chip("lib", f.id, f.name, ` <span class="pk-tag">Mis comidas</span>`)).join("") + hist.map(e=>chip("hist", e.key, e.name)).join("")
       + (!exact ? `<button class="chip pk pk-new" data-action="pkAdd" data-src="new" data-key="${esc(qn)}" data-name="${esc(capFirst(q))}">+ ${esc(capFirst(q))}</button>` : "");
   } else {
-    const sec = s.sec || "principal";
+    const light = lightMeal(s), sec = light ? "liviana" : (s.sec || "principal");
     const uses = foodUses();
     const libs = [...foods].sort((a,b)=>(uses[b.id]||0)-(uses[a.id]||0)).slice(0,6);
     const secOf = e => { const g = Object.entries(e.secs||{}).sort((a,b)=>b[1]-a[1])[0]; return g ? g[0] : (e.gsec || "principal"); };
-    const inSec = e => { const g = secOf(e); return sec==="bebida" || sec==="postre" ? g===sec : !["postre","bebida"].includes(g); };
+    const inSec = e => { if (light) return true; const g = secOf(e); return sec==="bebida" || sec==="postre" ? g===sec : !["postre","bebida"].includes(g); };
     const hist = cat.filter(e=>!e.fat && inSec(e)).sort((a,b)=>b.rank-a.rank).slice(0,18);
     const seen = new Set(hist.map(e=>e.key));
     const seed = (PICK_SEED[sec]||[]).filter(foodAllowed).filter(n=>!seen.has(canon(ckey(n))) && !cat.some(e=>e.key===canon(ckey(n))));
@@ -2445,14 +2448,14 @@ function renderPick(listOnly){
       + `<div class="pk-h">${hist.length ? "Lo que más comés" : "Sugerencias"}</div><div class="chips">${hist.concat(seedHist).map(e=>chip("hist", e.key, e.name)).join("")}${seed.map(n=>chip("new", ckey(n), n)).join("")}</div>`
       + (!hist.length && !seed.length ? `<p class="small muted" style="margin:0">Buscá un alimento arriba. Lo que registres va armando tu lista.</p>` : "");
   }
-  const tray = SECS.filter(([k])=>sel.some(x=>x.sec===k)).map(([k,l])=>`<div class="pk-row"><span class="pk-sec">${l}</span><div class="chips">${sel.filter(x=>x.sec===k).map(x=>`<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)}${x.src==="new"?` <span class="pk-tag">nuevo</span>`:""} <span aria-hidden="true">×</span></button>`).join("")}</div></div>`).join("");
+  const tray = lightMeal(s) ? `<div class="chips">${sel.map(x=>`<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)} ✕</button>`).join("")}</div>` : SECS.filter(([k])=>sel.some(x=>x.sec===k)).map(([k,l])=>`<div class="pk-row"><span class="pk-sec">${l}</span><div class="chips">${sel.filter(x=>x.sec===k).map(x=>`<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)}${x.src==="new"?` <span class="pk-tag">nuevo</span>`:""} <span aria-hidden="true">×</span></button>`).join("")}</div></div>`).join("");
   const sim = s.pkSim ? `<div class="pk-sim" role="status"><b>¿Es alguno de estos?</b><span class="small muted">Para no duplicar «${esc(s.pkSim.name)}» en tu lista.</span><div class="chips">${s.pkSim.list.map(e=>e.lib ? chip("lib", e.id, e.name, ` <span class="pk-tag">Mis comidas</span>`) : chip("hist", e.key, e.name)).join("")}</div><div class="row"><button class="btn ghost" data-action="pkAddNew">Agregar «${esc(s.pkSim.name)}» como nuevo</button><button class="linkbtn" data-action="pkSimClose">Cancelar</button></div></div>` : "";
   const dupN = !s.pkSim && !q ? dupBanner(cat) : "";
   const listHTML = `${sim}${dupN}<div class="pk-list">${list}</div>${sel.length ? `<div class="pk-tray"><div class="pk-h">Tu comida</div>${tray}</div>` : ""}`;
   if (listOnly && $("#pkBody")){ $("#pkBody").innerHTML = listHTML; return; }
   box.innerHTML = `
-    <div class="secbar" role="group" aria-label="Parte de la comida">${SECS.map(([k,l])=>`<button data-action="pkSec" data-v="${k}" aria-pressed="${(s.sec||"principal")===k}">${l}</button>`).join("")}</div>
-    <input type="search" id="pkSearch" placeholder="Buscar o agregar: ${(s.sec||"principal")==="bebida"?"vino, agua…":(s.sec==="postre"?"chocolate, fruta…":"pollo, ensalada…")}" value="${esc(q)}" autocomplete="off" enterkeyhint="done" aria-label="Buscar alimento">
+    ${lightMeal(s) ? "" : `<div class="secbar" role="group" aria-label="Parte de la comida">${SECS.map(([k,l])=>`<button data-action="pkSec" data-v="${k}" aria-pressed="${(s.sec||"principal")===k}">${l}</button>`).join("")}</div>`}
+    <input type="search" id="pkSearch" placeholder="Buscar o agregar: ${lightMeal(s)?"café con leche, tostadas…":(s.sec||"principal")==="bebida"?"vino, agua…":(s.sec==="postre"?"chocolate, fruta…":"pollo, ensalada…")}" value="${esc(q)}" autocomplete="off" enterkeyhint="done" aria-label="Buscar alimento">
     <div id="pkBody">${listHTML}</div>`;
 }
 function pickSave(){ try{ localStorage.setItem("nb.entry", st.sheet?.entry || "pick"); }catch{} }
