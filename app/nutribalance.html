@@ -1098,6 +1098,7 @@ async function removeFood(id){
 }
 function resolvePicks(picks){ return (picks||[]).map(x=>({food:foods.find(f=>f.id===x.id), units:x.units})).filter(x=>x.food && x.units>0); }
 async function persistProfile(){
+  if (storeOk && !profileLoaded) throw {code:"profile_not_loaded"};   // never overwrite a profile we haven't read
   if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, updatedAt:Date.now()});
 }
 
@@ -1358,7 +1359,7 @@ function checkinBlock(date){
   </div>`;
 }
 async function saveDay(d){
-  if (storeOk){ try{ await daysCol.doc(d).set({...(dayMeta[d]||{}), updatedAt:Date.now()}); }catch{} }
+  if (storeOk){ try{ await daysCol.doc(d).set({...(dayMeta[d]||{}), updatedAt:Date.now()}); }catch{ showToast("No se pudo guardar el día. Revisá la conexión."); } }
 }
 
 function alcoholPanelHTML(){
@@ -1433,8 +1434,8 @@ function habitsBlock(d){
     <div class="row" style="justify-content:space-between">${yest && !habitsOf(d) ? `<button class="linkbtn" data-action="habCopy">Copiar lo de ayer</button>` : `<span></span>`}<span class="small muted">${caf>cfg.day.caffeineMax?`Cafeína ${String(caf).replace(".",",")} porciones: la guía sugiere 1 mate + 1 café.`:"Se guarda solo."}</span></div>
   </div>`;
 }
-let habTimer = null;
-function saveHabitsSoon(d){ clearTimeout(habTimer); habTimer = setTimeout(()=>saveDay(d), 700); }
+const habTimers = new Map();
+function saveHabitsSoon(d){ clearTimeout(habTimers.get(d)); habTimers.set(d, setTimeout(()=>{ habTimers.delete(d); saveDay(d); }, 700)); }
 function setHabits(d, fn){ const h = {...(dayMeta[d]?.habits||{})}; fn(h); dayMeta[d] = {...(dayMeta[d]||{}), habits:h}; renderDay(); saveHabitsSoon(d); }
 function habitsPanelHTML(){
   const ds = Object.entries(dayMeta).filter(([,v])=>v?.habits).map(([d,v])=>({d,h:v.habits}));
@@ -1587,11 +1588,13 @@ async function quickSave(){
   const m = {id:newId(), date:s.date, time:s.time, type:s.type, text:s.text, attrs:{...blankAttrs(s.text), title:(s.text||"Comida con foto").split(/\n|;|,/)[0].slice(0,40), confidence:"media"}, pending:true, status:"pending", score:null, createdAt:Date.now(), updatedAt:Date.now()};
   if (pk.length) m.picks = clone(s.picks);
   const photo = s.photo;
+  if (photo) photoCache.set(m.id, photo);
   try{ await persistMeal(m); }catch{ $("#evalStatus").textContent = "No se pudo guardar. Reintentá."; return; }
   st.day = m.date; closeSheet(); setTab("hoy");
   bgEvaluate(m.id, photo);
 }
 const bgRunning = new Set();
+const photoCache = new Map();                                       // photos aren't stored: kept for retries while the page is open
 async function bgEvaluate(id, photo){
   let m = meals.find(x=>x.id===id); if (!m || !sample) return;
   bgRunning.add(id);
@@ -1636,7 +1639,8 @@ function renderToast(){
 function canClose(d){
   const ms = meals.filter(m=>m.date===d && !m.skipped);
   if (!ms.length) return false;
-  return d < logicalToday() || new Date().getHours() >= 19;
+  const h = new Date().getHours();
+  return d < logicalToday() || h >= 19 || h < 5;
 }
 function openClose(){
   st.closing = st.day; st.checkinDraft = {...(dayMeta[st.day]?.checkin||{})}; st.habitsOpen = st.day; st.closeDetail = false;
@@ -2048,6 +2052,14 @@ function openSheet({type, date, draft, editing}={}){
   renderSheet();
   document.body.style.overflow = "hidden";
 }
+function sheetDirty(s){
+  if (!s || s.mode==="recipe" || s.mode==="dups") return false;
+  return !!((($("#cText")?.value||s.text||"").trim()) || s.draft || (s.sel||[]).length || (s.picks||[]).length || s.photo);
+}
+function tryCloseSheet(){
+  if (sheetDirty(st.sheet)){ const el=$("#evalStatus")||$("#saveStatus")||$("#libStatus"); if (el) el.textContent="Hay cambios sin guardar. Usá Cerrar para descartarlos."; return; }
+  closeSheet();
+}
 function closeSheet(){
   st.sheet?.ctl?.abort();
   if ((st.sheet?.mode==="lib" || st.sheet?.mode==="dups") && st.libReturn){ st.sheet = st.libReturn; st.libReturn = null; st.sheet._cat = null; renderSheet(); return; }
@@ -2405,7 +2417,7 @@ async function buildFromSelection(s){
     a.items.forEach(i=>{ if (!i.sec){ const f = fresh.find(x=>normName(i.name).includes(normName(x.name).split(" ")[0])); if (f) i.sec = f.sec; } });
   } else { a = blankAttrs(""); a.fat_type = "ninguna"; a.confidence = "alta"; }
   for (const x of sel.filter(x=>x.src==="hist")){
-    const e = cat.find(c=>c.key===x.key); if (!e) continue;
+    const e = cat.find(c=>c.key===x.key) || cat.find(c=>c.key===canon(x.key)); if (!e) continue;
     const t = clone(e.tpl); t.sec = x.sec; a.items.push(t);
     a.plants = [...new Set([...(a.plants||[]), ...(t.plants||[])])];
   }
@@ -2728,7 +2740,7 @@ async function runImprove(host){
   return (Array.isArray(j?.swaps) ? j.swaps : []).slice(0,3).map(sw=>{
     const attrs = applyChanges(host.attrs, sw.changes);
     return {title:String(sw.title||"Cambio").slice(0,60), why:String(sw.why||"").slice(0,140), changes:sw.changes, attrs, base, score:scoreOf(attrs, host.yield)};
-  }).filter(x=>x.score!=null && (x.base==null || x.score > x.base)).sort((x,y)=>(y.score-y.base)-(x.score-x.base));
+  }).filter(x=>x.score!=null && (x.base==null || x.score > x.base)).sort((x,y)=>(y.score-(y.base??0))-(x.score-(x.base??0)));
 }
 function improveHTML(st2, applyLabel){
   if (!sample) return "";
@@ -2736,8 +2748,8 @@ function improveHTML(st2, applyLabel){
   if (st2.busy) return `<p class="small muted" role="status">Buscando cambios y calculando su efecto…</p>`;
   if (st2.err) return `<p class="small" style="color:var(--mid)" role="status">${esc(st2.err)}</p><button class="btn ghost" data-action="improve">Reintentar</button>`;
   if (!st2.list.length) return `<p class="small muted">No encontré cambios que suban el puntaje: ya está cerca de tu guía.</p>`;
-  return `<div class="imp"><h4>Cambios que la mejoran</h4>${st2.list.map((x,k)=>{ const d = x.score - x.base;
-    return `<div class="imp-row"><div><b>${esc(x.title)}</b>${x.why?`<span>${esc(x.why)}</span>`:""}</div><div class="imp-r"><span class="num delta ${d>0?"up":d<0?"down":""}">${x.base} → ${x.score}</span>${applyLabel?`<button class="linkbtn" data-action="improveApply" data-k="${k}">${applyLabel}</button>`:""}</div></div>`; }).join("")}
+  return `<div class="imp"><h4>Cambios que la mejoran</h4>${st2.list.map((x,k)=>{ const d = x.base==null ? 1 : x.score - x.base;
+    return `<div class="imp-row"><div><b>${esc(x.title)}</b>${x.why?`<span>${esc(x.why)}</span>`:""}</div><div class="imp-r"><span class="num delta ${d>0?"up":d<0?"down":""}">${x.base==null ? `queda en ${x.score}` : `${x.base} → ${x.score}`}</span>${applyLabel?`<button class="linkbtn" data-action="improveApply" data-k="${k}">${applyLabel}</button>`:""}</div></div>`; }).join("")}
     <p class="small muted" style="margin:6px 0 0">Claude propone el cambio; el puntaje lo calcula la app con tus reglas.</p></div>`;
 }
 
@@ -3142,10 +3154,12 @@ Semana actual: ${JSON.stringify(pick(A))}
 Semana anterior: ${JSON.stringify(pick(B))}
 Devolvé exactamente 3 viñetas ("- "), máximo 35 palabras cada una. Cada una: qué observás (con el dato) y una acción concreta para la próxima semana. Priorizá lo de mayor impacto. Si la cobertura es baja, decilo en una de las viñetas. Nada más.`;
   st.readout = "Pensando…"; const el = $("#readout"); if (el){ el.className="readout"; el.textContent = st.readout; }
+  const same = () => weekStart(st.day)===cur && st.tab==="semana";
   try{
-    const {text} = await sample(prompt, {onText:({text})=>{ st.readout=text; const r=$("#readout"); if(r) r.textContent=text; }});
+    const {text} = await sample(prompt, {onText:({text})=>{ if (!same()) return; st.readout=text; const r=$("#readout"); if(r) r.textContent=text; }});
+    if (!same()) return;
     st.readout = text;
-  }catch(e){ st.readout = ERR[e?.code] || "No se pudo generar la lectura."; }
+  }catch(e){ if (!same()) return; st.readout = ERR[e?.code] || "No se pudo generar la lectura."; }
   renderWeek();
 }
 
@@ -3489,7 +3503,7 @@ function setTab(t){
 /* ---------- Events ---------- */
 document.querySelector(".nav").addEventListener("click", e=>{ const b=e.target.closest("button[data-tab]"); if(b) setTab(b.dataset.tab); });
 document.addEventListener("keydown", e=>{
-  if (e.key==="Escape" && st.sheet) closeSheet();
+  if (e.key==="Escape" && st.sheet) tryCloseSheet();
   if (e.key==="Escape" && st.closing) closeDone();
   if (e.target.id==="cText" && e.key==="Enter" && (e.metaKey||e.ctrlKey)) evaluate();
 });
@@ -3518,7 +3532,9 @@ document.addEventListener("click", async e=>{
     case "quickSave": await quickSave(); break;
     case "quickRepeat": { const m=find(); if (m) await quickRepeat(m); break; }
     case "undoToast": { st.toast=null; renderToast(); try{ await removeMeal(id); }catch{} break; }
-    case "retryEval": { const m=find(); if (m) bgEvaluate(m.id, null); break; }
+    case "retryEval": { const m=find(); if (!m) break; const ph = photoCache.get(m.id) || null;
+      if (!ph && !(m.text||"").trim()){ showToast("La foto no se guardó. Editá la comida y volvé a cargarla."); break; }
+      bgEvaluate(m.id, ph); break; }
     case "openClose": openClose(); break;
     case "closeDone": await closeDone(); break;
     case "closeDetail": st.closeDetail=!st.closeDetail; renderCloseSheet(); break;
@@ -3537,7 +3553,7 @@ document.addEventListener("click", async e=>{
     case "checkinOpen": st.checkinOpen=st.day; st.checkinDraft={...(dayMeta[st.day]?.checkin||{})}; renderDay(); break;
     case "checkinClose": st.checkinOpen=null; renderDay(); break;
     case "chk": { const k=b.dataset.k; let v=b.dataset.v; if (k!=="bano") v=Number(v); st.checkinDraft[k] = st.checkinDraft[k]===v ? undefined : v; renderDay(); break; }
-    case "checkinSave": { const d=st.checkinOpen||st.day; dayMeta[d] = {...(dayMeta[d]||{}), checkin:{...st.checkinDraft, at:Date.now()}}; st.checkinOpen=null; renderAll(); await saveDay(d); break; }
+    case "checkinSave": { const d=st.checkinOpen||st.day; const c=Object.fromEntries(Object.entries(st.checkinDraft||{}).filter(([k,v])=>k!=="at" && v!==undefined && v!==null)); dayMeta[d] = {...(dayMeta[d]||{}), checkin:{...c, at:Date.now()}}; st.checkinOpen=null; renderAll(); await saveDay(d); break; }
     case "toggleMeal": { if (st.openMeals.has(id)) st.openMeals.delete(id); else st.openMeals.add(id); st.menu=null; st.confirmDel=null; renderAll(); break; }
     case "menu": { st.menu = st.menu===id ? null : id; st.confirmDel=null; renderAll(); break; }
     case "autoAct": { const d=st.day; const cur={...(dayMeta[d]||{}), trained:null}; dayMeta[d]=cur; renderAll(); await saveDay(d); break; }
@@ -3612,7 +3628,7 @@ document.addEventListener("click", async e=>{
       editItems(d, a=>{ const x=a.items[ix]; if (!x) return; x.units = nu; x.qty = `${fmtUnits(nu)} ${UNIT_PL(food?.unit||"porción", nu)}`; return {}; }); afterItems(d); break; }
     case "size": { const d=st.sheet?.draft; if(!d) break; const it=d.attrs.items[+b.dataset.i]; if(!it) break; it.size=b.dataset.s; if (d.base?.items?.[+b.dataset.i]) d.base.items[+b.dataset.i].size=b.dataset.s; if (d.base) recompute(d); else applyPortions(d.attrs); FIELDS.forEach(([k])=>{ const el=$("#r_"+k); if (el) el.value = d.attrs[k] ?? ""; }); updateReviewScore(); break; }
     case "addDessert": { const ta=$("#cText"); if (!ta || !st.sheet) break; const v=ta.value.trimEnd(); ta.value = v + (v ? "\n" : "") + "Postre: " + b.dataset.d; st.sheet.text = ta.value; growText(ta); ta.focus(); break; }
-    case "scrim": { const s=st.sheet; if (s && ((($("#cText")?.value||s.text||"").trim()) || s.draft)){ const el=$("#evalStatus")||$("#saveStatus")||$("#libStatus"); if (el) el.textContent="Hay cambios sin guardar. Usá Cerrar para descartarlos."; } else closeSheet(); break; }
+    case "scrim": tryCloseSheet(); break;
     case "skip": { const t=b.dataset.type; const m={id:newId(), date:st.day, type:t, time:SLOT[t].t, skipped:true, status:"skipped", score:null, attrs:{title:"Salteada"}, createdAt:Date.now(), updatedAt:Date.now()}; try{ await persistMeal(m); }catch{} break; }
     case "unskip": try{ await removeMeal(id); }catch{} break;
     case "setType": { const s=st.sheet; if(!s) break; s.type=b.dataset.type; if(!s.timeTouched) s.time=slotTime(s.type, s.date); updateMeta(); renderChips(); if (s.draft) renderReview(); break; }
@@ -3640,7 +3656,7 @@ document.addEventListener("click", async e=>{
     case "portion": { const d=st.sheet?.draft; if (!d) break; const ix=+b.dataset.i, g=+b.dataset.g; if (!(g>0)) break; editItems(d, a=>{ const x=a.items[ix]; if (!x) return; x.pg=g; x.size="M"; return {}; }); st.sheet.customIx=null; afterItems(d); break; }
     case "portionCustom": { const s=st.sheet; if (!s?.draft) break; s.customIx=+b.dataset.i; renderPortions(); const el=$("#pg_"+b.dataset.i); if (el){ el.focus(); el.select(); } break; }
     case "edit": { st.menu=null; const m=find(); if(!m) break; openSheet({draft:clone(m), type:mealType(m), date:m.date, editing:true}); break; }
-    case "repeat": { st.menu=null; const m=find(); if(!m) break; const d=clone(m); d.id=newId(); d.createdAt=Date.now(); d.source="repeat";
+    case "repeat": { st.menu=null; const m=find(); if(!m) break; const d=clone(m); d.id=newId(); d.createdAt=Date.now(); d.source="repeat"; delete d.reaction; delete d.pending; delete d.evalError;
       const date = st.sheet ? st.sheet.date : logicalToday(); const type = st.sheet ? st.sheet.type : guessSlot(date);
       closeSheet(); openSheet({draft:{...d, time:slotTime(type,date)}, type, date}); st.sheet.timeTouched=false; break; }
     case "askDel": st.confirmDel = id; renderAll(); break;
@@ -3742,10 +3758,11 @@ async function saveIntake(){
   dietAvoid = x.style==="ft" ? [PLAN_AVOID, avoidList].filter(Boolean).join(", ") : avoidList;
   context = String(x.ctx||"").slice(0,2000);
   onboardNeeded = false;
-  try{ await persistProfile(); }catch{}
+  let saved = true; try{ await persistProfile(); }catch{ saved = false; }
   const hadMeals = meals.length > 0;
   closeGate(); renderAll();
   if (st.tab==="scoring") renderScoring();
+  if (!saved){ showToast("No se pudo guardar el perfil. Si sos invitado, pedí permiso de edición."); return; }
   showToast(hadMeals ? "Perfil guardado. Para puntuar el historial con este criterio: Ajustes › Recalcular historial." : "Perfil guardado.");
 }
 async function sendFeedback(){
@@ -3811,7 +3828,7 @@ document.addEventListener("click", ev => {
   const g = st.gate;
   switch(a){
     case "gateClose": if (!gateLocked()) closeGate(); break;
-    case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; persistProfile().catch(()=>{}); closeGate(); break;
+    case "gateConsent": consent = {v:CONSENT_V, at:Date.now()}; closeGate(); persistProfile().catch(()=>showToast("No se pudo guardar. Si sos invitado, pedí permiso de edición.")); break;
     case "gPick": readIntakeInputs(); g.x[b.dataset.f] = b.dataset.v; if (b.dataset.f==="style" && b.dataset.v==="veg") g.x.fish = "0"; renderGate(); break;
     case "gExcl": { readIntakeInputs(); const k=b.dataset.v, e=g.x.excl; const i=e.indexOf(k); if (i>=0) e.splice(i,1); else e.push(k); renderGate(); break; }
     case "gSave": saveIntake(); break;
@@ -3864,7 +3881,7 @@ setTab("hoy");
       foodsCol.onSnapshot(s=>{ foods = s.docs.map(d=>({id:d.id, ...clone(d.data())})); if (st.sheet?.mode==="lib" && st.sheet.view==="list") renderLibSheet(); else if (st.sheet?.mode==="recipe") renderRecipeSheet(); else renderLibPick(); if (st.tab==="scoring") renderScoring(); if (st.tab==="cocina") renderKitchen(); }, ()=>{});
       const kitchenCol = profileRef.collection("kitchen"); pantryRef = kitchenCol.doc("pantry"); shopRef = kitchenCol.doc("shopping"); catRef = kitchenCol.doc("catalog");
       catRef.onSnapshot(s=>{ if (s.exists){ catMeta = {alias:{}, names:{}, distinct:[], ...clone(s.data())}; if (st.sheet){ st.sheet._cat = null; if (st.sheet.mode==="dups") renderDupSheet(); else if (st.sheet.entry==="pick" && !st.sheet.draft) renderPick(true); } if (st.tab==="scoring") renderScoring(); } }, ()=>{});
-      pantryRef.onSnapshot(s=>{ if (s.exists){ pantry = {items:[], today:[], ...clone(s.data())}; if (st.tab==="cocina") renderKitchen(); } }, ()=>{});
+      pantryRef.onSnapshot(s=>{ if (s.exists){ pantry = {items:[], today:[], ...clone(s.data())}; if (pantry.todayDate && pantry.todayDate!==logicalToday()) pantry.today = []; if (st.tab==="cocina") renderKitchen(); } }, ()=>{});
       shopRef.onSnapshot(s=>{ if (s.exists){ shop = {items:[], ...clone(s.data())}; if (st.tab==="cocina") renderKitchen(); } }, ()=>{});
       daysCol = profileRef.collection("days");
       daysCol.onSnapshot(s=>{ dayMeta = {}; s.docs.forEach(d=>{ dayMeta[d.id] = clone(d.data()); }); renderAll(); }, ()=>{});
