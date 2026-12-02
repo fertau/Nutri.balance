@@ -21,7 +21,7 @@ El archivo del repo es el cuerpo de la página: sin doctype ni `<html>`, porque 
 
 ## Feedback
 
-- `feedback/<id>`: última actividad de cada tester.
+- `feedback/<id>`: última actividad de cada tester y `use`: comidas cargadas por día en las últimas 4 semanas (solo cantidades, sin contenido) y fecha del primer registro. Se actualiza unos segundos después de cada cambio en las comidas, si la persona aceptó el aviso v2.
 - `feedback/<id>/items/<auto>`: cada envío (tipo, texto, versión, pantalla, guía, navegador, fecha).
 
 ## Reglas de acceso publicadas

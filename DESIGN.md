@@ -14,7 +14,7 @@ colors:
   text-muted: "#5B6862"
   rule: "#E3E8E5"
   success: "#1E7A4C"
-  warning: "#B07D12"
+  warning: "#8A6008"
   error: "#B8382A"
   dark-primary: "#4FB585"
   dark-on-primary: "#0B1410"
@@ -133,19 +133,19 @@ Dos familias, de Google Fonts (licencia OFL), cargadas con `display=swap`:
 - **Bricolage Grotesque** (500/700/800, eje opsz 12-96): títulos de pantalla (500/700), frase de veredicto (700) y el número grande del puntaje (800, opsz 96, tracking -0.03em).
 - **Atkinson Hyperlegible Next** (400/500/700): texto, etiquetas, botones, formularios y todos los números chicos con cifras tabulares. Elegida por legibilidad con poca luz. Muestra el cero con barra para distinguirlo de la O.
 
-Escala: puntaje de comida 88 px, puntaje del día 56 px, títulos 20-22 px, veredicto 20 px (17 px en la tarjeta del día), texto 16 px, secundario 13-14 px, pestañas 11 px. En listas el número va en Atkinson 700 dentro de una etiqueta de color, nunca en Bricolage chica.
+Escala: puntaje de comida 88 px, puntaje del día 56 px, títulos de pestaña 20-22 px, títulos de sección y panel 18 px (Bricolage 700, color texto), plegados 15 px (Atkinson 700), veredicto 20 px (17 px en la tarjeta del día), texto 16 px, secundario 13-14 px, pestañas 11 px. La mayúscula chica solo para datos ("Repetir"), nunca como título. En listas el número va en Atkinson 700 dentro de una etiqueta de color, nunca en Bricolage chica.
 
 Reemplaza a Figtree e IBM Plex Mono de la versión 0.34.
 
 ## Layout
 
-Una columna pensada para 360-430 px, máximo 720 px en pantallas grandes, márgenes laterales de 16 px. Base de 4 px; separación entre bloques de 16 px, entre secciones de 24 px. Toda zona tocable mide al menos 48 px de alto. Pestañas fijas abajo (70 px, ícono más texto) y botón "+" cuadrado flotando abajo a la derecha, justo arriba de las pestañas. Registrar y editar ocurren en un panel que sube desde abajo.
+Una columna pensada para 360-430 px, máximo 720 px en pantallas grandes, márgenes laterales de 16 px. Base de 4 px; separación entre bloques de 16 px, entre secciones de 24 px. Toda zona tocable mide al menos 48 px de alto; donde el dibujo es más chico (⋯, chips, links), un área invisible lo completa. Pestañas fijas abajo (70 px, ícono más texto). El botón "+" cuadrado flota abajo a la derecha solo en Historial: en el Día cada franja tiene su propio "Registrar". Registrar y editar ocurren en un panel que sube desde abajo.
 
-Pantalla de resultado: tarjeta de puntaje, regla, "Ver la cuenta" plegado, acciones. Pantalla del día: tarjeta del día con su frase, la regla con un punto por comida y los datos del día; después las comidas por franja.
+Pantalla de resultado: tarjeta de puntaje, regla, "Ver la cuenta" plegado, acciones. Pantalla del día: tarjeta compacta (número, "parcial · N de M" mientras falten comidas, una línea con el dato concreto y la regla con un punto por comida; el resto en "Detalle del día"), el aviso de lo que falta, las comidas por franja como filas separadas por una línea fina, y al final "Cerrar el día". La próxima comida a cargar se ve sin scroll a 375 px.
 
 ## Elevation & Depth
 
-Una sola sombra suave para todo lo que flota sobre el fondo blanco (tarjetas, botones con fondo, etiqueta del veredicto): `0 1px 2px rgba(16,32,24,.06), 0 6px 16px rgba(16,32,24,.06)`. Las pestañas llevan una sombra hacia arriba muy leve, y el botón "+" una más marcada (`0 6px 16px rgba(20,40,30,.25)`). En oscuro la profundidad sale del tono de la superficie, no de la sombra. Sin brillos ni halos.
+Una sola sombra suave para lo que flota sobre el fondo blanco (paneles, tarjeta del día, botones con fondo, etiqueta del veredicto; las comidas dentro de una franja son filas, sin sombra): `0 1px 2px rgba(16,32,24,.06), 0 6px 16px rgba(16,32,24,.06)`. Las pestañas llevan una sombra hacia arriba muy leve, y el botón "+" una más marcada (`0 6px 16px rgba(20,40,30,.25)`). En oscuro no hay sombras: la profundidad sale del tono de la superficie. Sin brillos ni halos.
 
 ## Shapes
 
@@ -191,3 +191,5 @@ Radios: 12 px etiquetas de puntaje, 14 px botones y campos, 16 px tarjetas, 20 p
 | 2026-11-30 | Tarjeta teñida en vez de visor hundido; íconos; 48 px | El dueño pidió un aspecto más moderno e intuitivo. |
 | 2026-11-30 | Cortes de color 80/65, como el puntaje | La primera versión del documento decía 75/40 por error; manda lo que ya usa la app. |
 | 2026-11-30 | Fondo blanco, sombra suave, botones por color de acción | El dueño no quería el fondo grisáceo y pidió que el color del botón diga qué hace (verde guardar, rojo eliminar). |
+| 2026-12-02 | Comidas como filas, una escala de títulos, 48 px con área invisible, sin sombras en oscuro, "+" solo en Historial | Revisión de diseño de la app completa (`docs/design/revision-ux.md`). |
+| 2026-12-02 | Ámbar de veredicto `#8A6008` en claro (antes `#B07D12`) | El anterior daba 3,2:1 sobre su tinte y 3,6:1 con texto blanco; el nuevo da 4,8:1 y 5,6:1. |

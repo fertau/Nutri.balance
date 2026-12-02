@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.41 — 2026-12-02
+
+Revisión de diseño de toda la app (`docs/design/revision-ux.md`):
+
+- Primera vez: 4 preguntas antes de cargar (aviso, qué buscás, cómo querés comer, qué no comés y cuántas comidas hacés). Después de la 3.ª comida, el Día ofrece "Completá tu perfil" (peso, horarios, reglas, módulos), con "Ahora no" hasta el día siguiente. Los perfiles armados antes no lo ven.
+- Día: tarjeta compacta con el número, una línea concreta y la regla; proteína, fibra, descuentos y actividad pasan a "Detalle del día". Mientras faltan comidas dice "parcial · 2 de 4". Las comidas son filas, no tarjetas. "Cerrar el día" va al final, después de las comidas y antes de hábitos y síntomas. Sale el "+" flotante (queda en Historial) y el tutorial apunta a "Registrar".
+- Títulos: una sola escala en toda la app (Bricolage 18 px para secciones y paneles). Cocina deja de repetir el nombre de cada sub-pestaña y explica en una línea.
+- Semana: "8 puntos menos que la semana anterior"; cada día con su letra arriba y el número abajo.
+- Lectura de la semana e Ideas: "Pensando…" con indicador, y si Claude no responde en 30 segundos o falla, el motivo y "Reintentar".
+- Recalcular historial pide confirmar y dice cuántos días cambian, también los cerrados.
+- Todo lo que se toca mide al menos 48 px (menú ⋯, chips, links, campos, botones de porciones).
+- Modo oscuro sin sombras; la barra del navegador toma el color de la app en claro y en oscuro. El ámbar de veredicto en claro pasa a `#8A6008` para llegar a 4,5:1 de contraste.
+
+Antes, en esta misma versión:
+
+Para que cargar sea más rápido y no se olvide:
+
+- Día: un aviso arriba dice qué comida ya pasó y falta cargar ("Te falta cargar el almuerzo"), con "Cargar". Si ayer quedó algo sin cargar y no cerraste el día, lo dice con "Ver ayer". No aparece antes de la primera comida.
+- Repetir con un toque: en la comida que toca y en las que faltan aparecen "Lo de ayer" y lo que más comés en esa franja (dos veces o más en 30 días). Abre el resultado listo para guardar. Sale el texto "Idea:" debajo de "Registrar".
+- Uso de testers: la app guarda cuántas comidas cargó cada persona por día, solo el número, junto al feedback. Quien administra la app lo ve en Ajustes › Testers: últimos 14 días, días con registro esta semana y la anterior, y comidas por día. El aviso inicial lo dice y se vuelve a pedir una vez.
+
+Resumen primero en el resto de las pantallas:
+
+- Semana: tarjeta con el promedio, la regla con un punto por día, una línea ("4 de 7 días con registro · 2 completos · 5 más que la anterior") y los 7 días. La comparación y la tendencia de 8 semanas quedan plegadas. La tendencia usa los mismos cortes de color que el puntaje (80 y 65).
+- Historial: una fila por día con puntaje, cantidad de comidas y qué comiste; al tocarla abre ese día. Muestra 30 días y "Ver más".
+- Ajustes: perfil y módulos arriba; objetivos, guía y contexto en secciones plegables; "Mis comidas" y "Tus alimentos" en un solo bloque; "Restaurar valores por defecto" pasa a Avanzado.
+- Error al evaluar: dice por qué (por ejemplo "Claude no respondió"), que la comida quedó guardada, y ofrece Reintentar o Editar. Borrar pide confirmación también ahí.
+
 ## 0.40 — 2026-11-30
 
 - "¿Cómo te cayó?": con Liviano se guarda y no pregunta nada más. Con Normal se guarda y ofrece "Agregar síntomas" por si querés detallar. Con Pesado pregunta "¿Qué sentiste?" (hinchazón, gases, pesadez, acidez, bajón, dolor). Igual en "Cerrar el día".

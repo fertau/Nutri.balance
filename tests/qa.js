@@ -558,3 +558,40 @@ ok2(!/con tu prediabetes|por la ves[ií]cula|nutricionista \(fernando|soja no or
 console.log(pass2+" passed, "+fail2+" failed (neutral defaults)");
 if (fail2) process.exitCode = 1;
 }
+
+// ---- 0.41: missing meals, quick repeats, usage counts
+{
+let pass3=0, fail3=0; const ok3=(c,m)=>{ if(c) pass3++; else { fail3++; console.log("FAIL:", m); } };
+const ctx3 = {ok3};
+eval(cut('/* ---------- Config','/* ---------- State') + `
+let meals = [], IC = {bell:""}, st = {}; dayMeta = {}; intake = {meals:"4"};
+` + cut('const normName =','const STOP = new Set') + cut('const clip =','function profileCard(){') + cut('let usageSent','let inbox') + `
+const T = logicalToday(), Y = addDays(T,-1), Y2 = addDays(T,-2);
+const mk = (date, type, title, extra={}) => ({id:date+type+title, date, type, time:SLOT[type].t, attrs:{title}, createdAt:1, ...extra});
+meals = [mk(Y,'almuerzo','Pollo con ensalada'), mk(Y2,'almuerzo','Milanesa con puré'), mk(addDays(T,-3),'almuerzo','Milanesa con puré'), mk(addDays(T,-4),'almuerzo','Milanesa  con puré'), mk(Y,'cena','Sopa', {skipped:true})];
+let r = quickRepeats(T,'almuerzo');
+ok3(r.length===2 && r[0].ayer && r[0].m.attrs.title==='Pollo con ensalada' && r[1].m.attrs.title==='Milanesa con puré', 'yesterday first, then the frequent one');
+ok3(quickRepeats(T,'cena').length===0, 'skipped meals are not offered');
+ok3(quickRepeats(T,'desayuno').length===0, 'nothing to repeat in an empty slot');
+// a past day: every open slot is missing; a closed day reports nothing
+ok3(missingSlots(Y).map(x=>x.k).join()==='merienda', 'past day lists its empty meals (late first meal counts as fasting)');
+cfg.targets.autoFast = 0; ok3(missingSlots(Y).map(x=>x.k).join()==='desayuno,merienda', 'without auto fasting breakfast is missing too');
+dayMeta[Y] = {closed:true}; ok3(missingSlots(Y).length===0, 'closed day has nothing missing');
+ok3(missingSlots(addDays(T,1)).length===0, 'future days have nothing missing');
+ok3(andList(['a','b','c'])==='a, b y c' && andList(['a'])==='a', 'lists read naturally');
+// usage counts: meals per day, never content
+meals = [mk(T,'almuerzo','x'), mk(T,'cena','y'), mk(Y,'cena','z'), mk(addDays(T,-8),'cena','w'), mk(Y2,'cena','v',{skipped:true}), mk(addDays(T,-40),'cena','old')];
+const u = usageSummary();
+ok3(u.days[T]===2 && u.days[Y]===1 && !(Y2 in u.days) && !(addDays(T,-40) in u.days) && u.first===addDays(T,-40), 'summary counts real meals in the last 4 weeks');
+ok3(!JSON.stringify(u).includes('almuerzo') && !JSON.stringify(u).includes('"x"'), 'summary has no food content');
+const x = usageStats({...u, at:1}, T);
+ok3(x.last7===2 && x.prev7===1 && x.perDay===1.5 && x.strip.length===14 && x.strip[13]===2, 'admin stats: this week, last week, meals per day');
+// short first profile: the rest is asked after the 3rd meal, not before, not for older full profiles
+intake = {meals:"4", full:false}; ok3(profileCardDue()===true, 'short profile with 3+ meals asks for the rest');
+intake = {meals:"4", full:false, later:logicalToday()}; ok3(profileCardDue()===false, '"Ahora no" hides it for the day');
+intake = {meals:"4"}; ok3(profileCardDue()===false, 'profiles made with the full form never see it');
+meals = meals.slice(0,2); intake = {meals:"4", full:false}; ok3(profileCardDue()===false, 'not before the 3rd meal');
+`);
+console.log(pass3+" passed, "+fail3+" failed (missing meals, repeats, usage)");
+if (fail3) process.exitCode = 1;
+}
