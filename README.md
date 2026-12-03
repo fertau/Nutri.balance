@@ -36,7 +36,7 @@ Lo más útil: qué hiciste, qué esperabas y qué pasó. Una captura ayuda much
 ## Privacidad
 
 - Tus comidas, tu perfil y tu historial quedan en tu espacio privado dentro de la app. Nadie más los ve, tampoco quien la administra.
-- Lo que mandás como feedback sí lo lee quien administra la app. También ve cuántas comidas cargás por día (solo el número, no qué comiste).
+- Lo que mandás como feedback sí lo lee quien administra la app. También ve cuántas comidas cargás por día y qué días abrís la app (solo eso, no qué comiste).
 - La invitación te da permiso de edición sobre la app (es la única forma de que alguien de afuera pueda guardar datos). No la uses para modificar o republicar la página.
 
 ## Aviso

@@ -591,6 +591,25 @@ intake = {meals:"4", full:false}; ok3(profileCardDue()===true, 'short profile wi
 intake = {meals:"4", full:false, later:logicalToday()}; ok3(profileCardDue()===false, '"Ahora no" hides it for the day');
 intake = {meals:"4"}; ok3(profileCardDue()===false, 'profiles made with the full form never see it');
 meals = meals.slice(0,2); intake = {meals:"4", full:false}; ok3(profileCardDue()===false, 'not before the 3rd meal');
+// 0.42: copy summary (neutral phrases, never the internal labels), fixed start and week 2
+const dsA = {score:62, n:3, mods:[{key:"alcohol", label:"Alcohol 3 u", pts:-21},{key:"tarde", label:"Última ingesta 23:40", pts:-8},{key:"cafeina", label:"Cafeína 5", pts:0}], notes:{comida:70,calidad:60,glucosa:90,estructura:58}};
+ok3(improveDay(dsA)==='tomar menos alcohol', 'day: the discount that took most points');
+ok3(improveDay({mods:[], notes:{comida:85,calidad:72,glucosa:90,estructura:100}})==='más ingredientes dentro de tu guía', 'day without discounts: weakest component under 80');
+ok3(improveDay({mods:[], notes:{comida:90,calidad:88,glucosa:90,estructura:100}})===NOTHING && improveDay({mods:[], notes:null})===NOTHING, 'nothing to improve');
+const wk = [{mods:[{key:"alcohol",label:"Alcohol 1.5 u",pts:-10}]},{mods:[{key:"tarde",label:"x",pts:-8}]},{mods:[{key:"alcohol",label:"Alcohol 3 u",pts:-6}]},{mods:[{key:"tarde",label:"y",pts:-8}]}];
+ok3(improveWeek(wk)==='cenar más temprano', 'week: summed by rule key (16 vs 16), tie goes to the most recent');
+ok3(improveWeek([{mods:[{key:"alcohol",label:"Alcohol 1.5 u",pts:-10}]},{mods:[{key:"alcohol",label:"Alcohol 3 u",pts:-12}]},{mods:[{key:"tarde",label:"z",pts:-8}]}])==='tomar menos alcohol', 'labels with different amounts still add up as one rule');
+const txt = summaryDay('2026-12-02', dsA, {done:2,total:4,skipped:0}) + summaryWeek('2026-11-30', 64.6, 3, [dsA]);
+ok3(!['Alcohol 3 u','23:40','Cafeína 5','Última ingesta'].some(w=>txt.includes(w)) && txt.includes('Puntaje: 62/100 (parcial: 2 de 4 comidas)') && txt.includes('Puntaje promedio: 65/100') && txt.includes('Días con registro: 3 de 7'), 'summary text: score, counts and a neutral phrase, no foods or amounts');
+const S = '2026-11-20', mk2 = (date, skipped) => ({date, skipped, attrs:{title:'t'}});
+const ml = [mk2('2026-11-20'), mk2('2026-11-27'), mk2('2026-11-28'), mk2('2026-11-28'), mk2('2026-11-30', true), mk2('2026-12-03'), mk2('2026-11-10')];
+let w = week2(S, ml, '2026-12-10');
+ok3(w.from==='2026-11-27' && w.to==='2026-12-03' && w.n===3 && w.done===true, 'week 2: distinct days 8 to 14 from the start, skipped meals do not count');
+ok3(week2(S, ml, '2026-12-01').done===false && week2(null, ml, '2026-12-10')===null, 'week 2 in progress, or no start');
+meals = ml; usageStart = S; const u2 = usageSummary();
+ok3(u2.start===S && u2.first===S && u2.w2.n===3, 'a meal logged for an older date does not move the fixed start');
+usageStart = null; ok3(usageSummary().start==='2026-11-10', 'without a fixed start, the earliest meal is used');
+ok3(agoTxt('abrió',0)==='abrió hoy' && agoTxt('cargó',1)==='cargó ayer' && agoTxt('abrió',4)==='abrió hace 4 días' && agoTxt('cargó',null)==='cargó: sin dato', 'panel wording for last open and last meal');
 `);
 console.log(pass3+" passed, "+fail3+" failed (missing meals, repeats, usage)");
 if (fail3) process.exitCode = 1;

@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.42 — 2026-12-03
+
+Del plan para después del 17 (`docs/plans/despues-del-17.md`):
+
+- "Copiar resumen" en Día y en Semana: puntaje, cantidad de comidas (o días con registro) y lo principal a mejorar con una frase neutra ("cenar más temprano", "tomar menos alcohol"). Nunca dice qué comiste, cantidades ni condiciones de salud. Si el navegador no deja copiar, muestra el texto seleccionado para copiar a mano.
+- Panel de testers: "abrió hace N días · cargó hace N días" y "Semana 2: N de 7 días". La fecha de inicio queda fija desde el primer registro y la semana 2 (días 8 a 14) se calcula con todas las comidas, así no se pierde con la ventana de 28 días.
+- Aviso de privacidad v3: suma qué días abrís la app. Se pide aceptarlo una vez.
+
 ## 0.41 — 2026-12-02
 
 Revisión de diseño de toda la app (`docs/design/revision-ux.md`):

@@ -290,6 +290,8 @@ details.acct[open]{padding-bottom:10px}
 .afinar{display:inline-block;margin-top:6px}
 .closebtn{margin-top:8px;align-self:flex-start}
 .endrow{display:flex;gap:10px;align-items:center;padding-top:4px}
+.copybtn{align-self:flex-start;min-height:48px;padding:8px 12px;font-size:14px;color:var(--accent)}
+.copybtn svg{width:18px;height:18px}
 .recq{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .waitline{display:flex;align-items:center;gap:8px;margin:8px 0 0}
 .errline{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--mid) 11%,var(--surface))}
@@ -981,23 +983,57 @@ function scoreDay(list, c){
   // intakes: things eaten within 60 min of each other count as one (a dessert is not another meal)
   intakeTimes.sort((x,y)=>x-y); let start=null; for (const t of intakeTimes){ if (start==null || t-start >= 60){ totals.intakes++; start=t; } }
   const mods = [];
-  if (totals.alcohol>0) mods.push({label:`Alcohol ${r1(totals.alcohol)} u`, pts:-Math.min(c.day.alcoholMax, totals.alcohol*c.day.alcoholPerUnit)});
+  if (totals.alcohol>0) mods.push({key:"alcohol", label:`Alcohol ${r1(totals.alcohol)} u`, pts:-Math.min(c.day.alcoholMax, totals.alcohol*c.day.alcoholPerUnit)});
   totals.disc = Math.round(totals.disc*10)/10;
-  if (totals.disc > c.day.discBudget) mods.push({label:`Fuera de tu guía: ${r1(totals.disc)} porciones de 143 kcal (presupuesto ${c.day.discBudget})`, pts:-Math.round(Math.min(c.day.discMax, (totals.disc - c.day.discBudget)*c.day.discPenalty))});
+  if (totals.disc > c.day.discBudget) mods.push({key:"guia", label:`Fuera de tu guía: ${r1(totals.disc)} porciones de 143 kcal (presupuesto ${c.day.discBudget})`, pts:-Math.round(Math.min(c.day.discMax, (totals.disc - c.day.discBudget)*c.day.discPenalty))});
   const bed = toMin(c.day.bedtime);
-  if (last!=null && bed!=null && last > bed - c.day.lateHours*60) mods.push({label:`Última ingesta ${fmtMin(last)} (<${c.day.lateHours} h antes de dormir)`, pts:-c.day.latePenalty});
+  if (last!=null && bed!=null && last > bed - c.day.lateHours*60) mods.push({key:"tarde", label:`Última ingesta ${fmtMin(last)} (<${c.day.lateHours} h antes de dormir)`, pts:-c.day.latePenalty});
   const win = (first!=null && last!=null) ? last-first : null;
-  if (win!=null && win > c.day.windowHours*60) mods.push({label:`Ventana de ingesta ${r1(win/60)} h (>${c.day.windowHours} h)`, pts:-c.day.windowPenalty});
-  if (totals.intakes > c.day.maxMeals) mods.push({label:`${totals.intakes} ingestas (guía: ${c.day.maxMeals})${c.day.extraMealPenalty ? "" : " · informativo"}`, pts:-c.day.extraMealPenalty*(totals.intakes-c.day.maxMeals)});
-  if (starchDinner && !trained && c.day.starchDinnerPenalty) mods.push({label:`Feculentos o cereales en la cena sin actividad física`, pts:-c.day.starchDinnerPenalty});
+  if (win!=null && win > c.day.windowHours*60) mods.push({key:"ventana", label:`Ventana de ingesta ${r1(win/60)} h (>${c.day.windowHours} h)`, pts:-c.day.windowPenalty});
+  if (totals.intakes > c.day.maxMeals) mods.push({key:"ingestas", label:`${totals.intakes} ingestas (guía: ${c.day.maxMeals})${c.day.extraMealPenalty ? "" : " · informativo"}`, pts:-c.day.extraMealPenalty*(totals.intakes-c.day.maxMeals)});
+  if (starchDinner && !trained && c.day.starchDinnerPenalty) mods.push({key:"feculentos", label:`Feculentos o cereales en la cena sin actividad física`, pts:-c.day.starchDinnerPenalty});
   const hb = date ? dayMeta[date]?.habits : null;
   if (hb && (isNum(hb.mate) || isNum(hb.cafe))) totals.caffeine = (hb.mate||0) + (hb.cafe||0);
-  if (totals.caffeine > c.day.caffeineMax) mods.push({label:`Cafeína ${r1(totals.caffeine)} porciones (máx. ${c.day.caffeineMax}) · informativo`, pts:0});
+  if (totals.caffeine > c.day.caffeineMax) mods.push({key:"cafeina", label:`Cafeína ${r1(totals.caffeine)} porciones (máx. ${c.day.caffeineMax}) · informativo`, pts:0});
   const base = nScored ? ssum/wsum : null;
   const structure = Math.max(0, Math.min(100, Math.round(100 + 2*mods.reduce((t,x)=>t+x.pts,0))));
   const score = base==null ? null : Math.max(0, Math.min(100, Math.round(base + mods.reduce((t,x)=>t+x.pts,0))));
   const notes = base==null ? null : {comida:Math.round(base), calidad:Math.round(qS/wsum*100), glucosa:Math.round(gS/wsum*100), estructura:structure};
   return {score, base, mods, notes, structure, totals, win, last, nScored, nIncomplete, n:list.length, evals, trained};
+}
+// "Copiar resumen": neutral phrases only, never the internal labels (they carry foods and amounts)
+const IMPROVE = {alcohol:"tomar menos alcohol", guia:"menos alimentos fuera de tu guía", tarde:"cenar más temprano", ventana:"comer en una ventana horaria más corta",
+  ingestas:"hacer menos ingestas en el día", feculentos:"cenar sin feculentos los días sin actividad", cafeina:"menos cafeína",
+  comida:"comidas más equilibradas", calidad:"más ingredientes dentro de tu guía", glucosa:"bajar la carga glucémica", estructura:"ordenar horarios e ingestas"};
+const NOTHING = "Sin nada que mejorar";
+// one day: the discount that took the most points; with none, the weakest component under 80
+function improveDay(ds){
+  const neg = (ds?.mods||[]).filter(x=>x.pts<0 && IMPROVE[x.key]).sort((a,b)=>a.pts-b.pts);
+  if (neg.length) return IMPROVE[neg[0].key];
+  const n = ds?.notes; if (!n) return NOTHING;
+  const low = Object.entries(n).filter(([k,v])=>isNum(v) && v<80 && IMPROVE[k]).sort((a,b)=>a[1]-b[1])[0];
+  return low ? IMPROVE[low[0]] : NOTHING;
+}
+// a week: discounts summed by rule over the days; on a tie, the one seen most recently
+function improveWeek(dss){
+  const sum = {}, lastIx = {};
+  dss.forEach((ds,i)=>(ds?.mods||[]).forEach(x=>{ if (x.pts<0 && IMPROVE[x.key]){ sum[x.key]=(sum[x.key]||0)+x.pts; lastIx[x.key]=i; } }));
+  const keys = Object.keys(sum).sort((a,b)=>sum[a]-sum[b] || lastIx[b]-lastIx[a]);
+  if (keys.length) return IMPROVE[keys[0]];
+  const withNotes = dss.filter(ds=>ds?.notes);
+  if (!withNotes.length) return NOTHING;
+  const avg = k => withNotes.reduce((t,ds)=>t+(ds.notes[k]||0),0)/withNotes.length;
+  const low = ["comida","calidad","glucosa","estructura"].map(k=>[k,avg(k)]).filter(([,v])=>v<80).sort((a,b)=>a[1]-b[1])[0];
+  return low ? IMPROVE[low[0]] : NOTHING;
+}
+const fmtD = d => parseYmd(d).toLocaleDateString("es-AR",{weekday:"short", day:"numeric", month:"short"});
+function summaryDay(date, ds, slots){
+  const real = ds.n - (slots?.skipped||0);
+  const partial = slots && slots.done < slots.total ? ` (parcial: ${slots.done} de ${slots.total} comidas)` : "";
+  return `Nutribalance · ${fmtD(date)}\nPuntaje: ${ds.score==null?"–":ds.score}/100${partial}\nComidas cargadas: ${real}\nA mejorar: ${improveDay(ds)}`;
+}
+function summaryWeek(start, avgScore, daysLogged, dss){
+  return `Nutribalance · semana del ${parseYmd(start).toLocaleDateString("es-AR",{day:"numeric", month:"short"})}\nPuntaje promedio: ${avgScore==null?"–":Math.round(avgScore)}/100\nDías con registro: ${daysLogged} de 7\nA mejorar: ${improveWeek(dss)}`;
 }
 
 /* ---------- Helpers ---------- */
@@ -1089,8 +1125,8 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.41";
-const CONSENT_V = 2;   // 2: the admin also sees how many meals you log per day
+const APP_VERSION = "0.42";
+const CONSENT_V = 3;   // 2: the admin sees how many meals you log per day; 3: and on which days you open the app
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
   flour: "Probá con arroz, papa, batata, legumbres o cereales integrales en grano.",
@@ -1167,7 +1203,7 @@ const EXCL = [
   ["frutos secos","Frutos secos"],["mani","Maní"],["huevo","Huevo"],["azucar","Azúcar agregada"],["alcohol","Alcohol"],["aceites de semillas","Aceites de semillas"],["edulcorantes","Edulcorantes"]
 ];
 let guide = clone(GUIDES.real);              // reemplazada por la del perfil al cargar
-let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false, tourDone = false;
+let intake = null, consent = null, profileLoaded = false, isOwner = false, onboardNeeded = false, tourDone = false, usageStart = null;
 const gtx = k => (guide.tx && guide.tx[k]) ?? GENERIC_TX[k];
 let mods = null;                                                    // optional modules: {sintomas, habitos}
 const modOn = k => mods ? !!mods[k] : intake ? !!intake.mods?.[k] : profileLoaded && !onboardNeeded;   // legacy profiles without setup keep every module
@@ -1288,7 +1324,7 @@ async function removeFood(id){
 function resolvePicks(picks){ return (picks||[]).map(x=>({food:foods.find(f=>f.id===x.id), units:x.units})).filter(x=>x.food && x.units>0); }
 async function persistProfile(){
   if (storeOk && !profileLoaded) throw {code:"profile_not_loaded"};   // never overwrite a profile we haven't read
-  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, mods, tourDone, updatedAt:Date.now()});
+  if (storeOk) await profileRef.set({cfg, context, dietAvoid, supps, guide, intake, consent, mods, tourDone, usageStart, updatedAt:Date.now()});
 }
 
 /* ---------- Estimation ---------- */
@@ -3331,6 +3367,7 @@ function renderWeek(){
     ${beam(ws, A.per.map(x=>x.s.score).filter(isNum))}
     <p class="dsum">${sum}</p>
     <div class="week7">${cells}</div>
+    ${A.daysLogged ? `<button class="btn ghost copybtn" data-action="copySum" data-k="week">${IC.copy}Copiar resumen</button>` : ""}
   </div>
   <div class="panel">
     <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Lectura de la semana</h2>
@@ -3567,6 +3604,7 @@ document.addEventListener("change", ev => {
 
 /* ---------- Render: day ---------- */
 const IC = {
+  copy:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 011-1h9"/></svg>`,
   user:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>`,
   bell:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg>`,
   edit:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
@@ -3706,6 +3744,15 @@ function profileCard(){
   if (!profileCardDue() || st.day!==logicalToday()) return "";
   return `<div class="notice good" role="status">${IC.user}<span><b>Completá tu perfil</b><br>Peso, horarios y reglas afinan el puntaje. Dos minutos.</span><div class="ncol"><button class="btn primary" data-action="profileMore">Completar</button><button class="linkbtn" data-action="profileLater">Ahora no</button></div></div>`;
 }
+async function copySummary(kind){
+  let txt;
+  if (kind==="week"){ const cur = weekStart(st.day), A = weekAgg(cur); txt = summaryWeek(cur, A.score, A.daysLogged, A.per.map(x=>x.s)); }
+  else { const ss = slotState(st.day), vals = Object.values(ss);
+    txt = summaryDay(st.day, scoreDay(byDay(st.day), cfg), {done:vals.filter(v=>v!=="open").length, total:vals.length, skipped:byDay(st.day).filter(m=>m.skipped).length}); }
+  let ok = false; try{ await navigator.clipboard.writeText(txt); ok = true; }catch{}
+  if (ok){ showToast("Resumen copiado. Pegalo en WhatsApp o donde quieras."); return; }
+  st.gate = {mode:"copy", text:txt}; renderGate();   // clipboard blocked in this view: show it to copy by hand
+}
 function renderDay(){
   $("#dayLabel").textContent = dayLabel(st.day);
   const list = byDay(st.day);
@@ -3725,6 +3772,7 @@ function renderDay(){
         return `<p class="dsum"><span class="neg num">${r1(neg.reduce((t,x)=>t+x.pts,0))}</span> en el día: ${esc(lbl)}${neg.length>1?` y ${neg.length-1} más`:""}</p>`; })()}
       ${beam(ds.score, ds.evals.filter(x=>x.e.status==="scored").map(x=>x.e.score))}
     </div>
+    ${list.some(m=>!m.skipped) ? `<button class="btn ghost copybtn" data-action="copySum" data-k="day">${IC.copy}Copiar resumen</button>` : ""}
     <details class="dayx"${st.folds.dayx?" open":""} data-fold="dayx"><summary>Detalle del día</summary><div class="meters">
         ${meter("Proteína", ds.totals.protein, cfg.targets.protein, "g")}
         ${meter("Fibra", ds.totals.fiber, cfg.targets.fiber, "g")}
@@ -3831,6 +3879,7 @@ document.addEventListener("click", async e=>{
     case "nextWeek": st.day = addDays(st.day,7); st.readout=""; renderWeek(); break;
     case "goDay": st.day = b.dataset.d; setTab("hoy"); break;
     case "histMore": st.histN += 30; renderHistory(); break;
+    case "copySum": await copySummary(b.dataset.k); break;
     case "profileMore": openIntake(true); break;
     case "profileLater": intake = {...intake, later:logicalToday()}; renderDay(); persistProfile().catch(()=>{}); break;
     case "add": openSheet({type:b.dataset.type, date: st.tab==="hoy" ? st.day : logicalToday()}); break;
@@ -4008,7 +4057,7 @@ const GENERIC_PANTRY = {
 const pantrySeed = () => Object.fromEntries(Object.entries(guide.pantry || GENERIC_PANTRY).map(([t, names])=>[t, names.filter(foodAllowed)]));
 const ADMIN = "quien administra Nutribalance";   // who reads feedback
 const DISCLAIMER = `Nutribalance está en prueba. No es consejo médico ni nutricional: los valores son estimaciones de Claude y el puntaje es un criterio de la app, no un diagnóstico. Si tenés una condición de salud, seguí las indicaciones de tu profesional.
-Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco ${ADMIN}. Lo que mandes con "Enviar feedback" sí le llega, junto con la versión de la app y la pantalla en la que estabas. También ve cuántas comidas cargás por día, solo el número, para saber si la app se usa.`;
+Tus comidas y tu perfil quedan en tu espacio privado de esta página: nadie más los ve, tampoco ${ADMIN}. Lo que mandes con "Enviar feedback" sí le llega, junto con la versión de la app y la pantalla en la que estabas. También ve cuántas comidas cargás por día y qué días abrís la app, solo esos datos, para saber si se usa.`;
 function newIntake(){
   const prev = intake ? clone(intake) : null;
   const x = prev || {goal:"", style:"", excl:[], extra:"", weight:"", meals:"3", fish:"2", bed:"23:30", ctx:context||""};
@@ -4039,6 +4088,13 @@ function renderGateInner(root){
   if (g.mode==="consent"){
     root.innerHTML = shell("Aviso", `<h3>Antes de seguir</h3>${DISCLAIMER.split("\n").map(p=>`<p class="small">${esc(p)}</p>`).join("")}
       <div class="row"><button class="btn primary" data-action="gateConsent">Entendido</button></div>`);
+    return;
+  }
+  if (g.mode==="copy"){
+    root.innerHTML = shell("Copiar resumen", `<div class="row" style="justify-content:space-between"><h3>Copiar resumen</h3><button class="linkbtn" data-action="gateClose">Listo</button></div>
+      <p class="small muted" style="margin:0">No se pudo copiar automáticamente. Mantené apretado el texto y elegí Copiar.</p>
+      <textarea id="copyText" readonly rows="5">${esc(g.text)}</textarea>`);
+    const t = $("#copyText"); if (t){ t.focus(); t.select(); }
     return;
   }
   if (g.mode==="feedback"){
@@ -4162,27 +4218,47 @@ async function sendFeedback(){
 }
 // usage counts only (meals per day, never what was eaten), next to the feedback that only the owner reads
 let usageSent = "", usageTimer = null;
+// start is fixed the first time something is logged (usageStart in the profile), so a meal logged for an old date does not move it;
+// week 2 (days 8 to 14 from the start) is counted from all meals, so it survives the 28-day window
+function week2(start, mealList, today){
+  if (!start) return null;
+  const from = addDays(start,7), to = addDays(start,13);
+  const n = new Set(mealList.filter(m=>!m.skipped && m.date>=from && m.date<=to).map(m=>m.date)).size;
+  return {from, to, n, done: today > to};
+}
 function usageSummary(){
   const t = logicalToday(), from = addDays(t,-27), days = {};
   for (const m of meals) if (!m.skipped && m.date>=from && m.date<=t) days[m.date] = (days[m.date]||0)+1;
-  const first = meals.reduce((a,m)=>!a || m.date<a ? m.date : a, "") || null;
-  return {days, first};
+  const real = meals.filter(m=>!m.skipped && m.date<=t);
+  const last = real.reduce((a,m)=>!a || m.date>a ? m.date : a, "") || null;
+  const start = usageStart || real.reduce((a,m)=>!a || m.date<a ? m.date : a, "") || null;
+  return {days, first:start, start, last, w2:week2(start, meals, t), seen:t};
+}
+function fixUsageStart(){
+  if (usageStart || !profileLoaded || !storeOk) return;
+  const real = meals.filter(m=>!m.skipped); if (!real.length) return;
+  usageStart = real.reduce((a,m)=>!a || m.date<a ? m.date : a, "");
+  persistProfile().catch(()=>{});
 }
 function syncUsage(){
   if (!storeOk || !uid || !(consent && consent.v>=CONSENT_V)) return;
   clearTimeout(usageTimer);
   usageTimer = setTimeout(async ()=>{
-    const u = usageSummary(), j = JSON.stringify(u); if (j===usageSent) return;
+    fixUsageStart();
+    const u = usageSummary(), j = JSON.stringify(u); if (j===usageSent) return;   // "seen" is in u, so a new day writes again
     const ref = db.doc("feedback/"+uid), row = {use:{...u, at:Date.now(), ver:APP_VERSION}};
     try{ await ref.update(row); usageSent = j; }catch{ try{ await ref.set(row); usageSent = j; }catch{} }
   }, 3000);
 }
+const agoTxt = (verb, n) => n==null ? `${verb}: sin dato` : n===0 ? `${verb} hoy` : n===1 ? `${verb} ayer` : `${verb} hace ${n} días`;
 function usageStats(use, today){
   const days = use?.days || {}, on = d => (days[d]||0) > 0;
   const span = (a, n) => [...Array(n)].map((_,i)=>addDays(today, -(a+i)));
   const last7 = span(0,7), prev7 = span(7,7), logged = last7.filter(on);
+  const ago = d => d ? Math.max(0, Math.round((parseYmd(today) - parseYmd(d))/864e5)) : null;
   return {last7: logged.length, prev7: prev7.filter(on).length, perDay: logged.length ? logged.reduce((t,d)=>t+days[d],0)/logged.length : null,
-    strip: span(0,14).reverse().map(d=>days[d]||0), first: use?.first || null, at: use?.at || null};
+    strip: span(0,14).reverse().map(d=>days[d]||0), first: use?.start || use?.first || null, at: use?.at || null,
+    seenAgo: ago(use?.seen || (use?.at ? ymd(new Date(use.at)) : null)), lastAgo: ago(use?.last || Object.keys(days).filter(on).sort().pop() || null), w2: use?.w2 || null};
 }
 let inbox = null;
 async function loadInbox(){
@@ -4210,7 +4286,9 @@ function renderInbox(){
   const use = (inbox.users||[]).length ? `<h3 class="ib-h">Uso</h3><p class="small muted" style="margin:0 0 6px">Días con al menos una comida cargada. Últimos 14 días, hoy a la derecha.</p><div class="use-list">${inbox.users.map(u=>{ const x = usageStats(u.use, t);
       return `<div class="use-row"><div class="fb-h"><b class="small">${esc(inbox.names?.[u.who]?.name || "Tester")}</b><span class="small muted">${x.first?"desde "+fd(x.first):"sin registros"}</span></div>
       <div class="use-strip" aria-hidden="true">${x.strip.map(n=>`<i class="${n>=3?"on":n?"half":""}"></i>`).join("")}</div>
-      <span class="small">Esta semana <b class="num">${x.last7}/7</b> · anterior <b class="num">${x.prev7}/7</b>${x.perDay!=null?` · ${String(Math.round(x.perDay*10)/10).replace(".",",")} comidas por día`:""}</span></div>`; }).join("")}</div><h3 class="ib-h">Mensajes</h3>` : "";
+      <span class="small">Esta semana <b class="num">${x.last7}/7</b> · anterior <b class="num">${x.prev7}/7</b>${x.perDay!=null?` · ${String(Math.round(x.perDay*10)/10).replace(".",",")} comidas por día`:""}</span>
+      <span class="small muted">${agoTxt("abrió", x.seenAgo)} · ${agoTxt("cargó", x.lastAgo)}</span>
+      <span class="small">${!x.w2 ? "Semana 2: sin registros" : x.w2.done ? `Semana 2: <b class="num">${x.w2.n} de 7</b> días` : t < x.w2.from ? `Semana 2: empieza el ${fd(x.w2.from)}` : `Semana 2: en curso, <b class="num">${x.w2.n}</b> días hasta hoy`}</span></div>`; }).join("")}</div><h3 class="ib-h">Mensajes</h3>` : "";
   if (!inbox.rows.length){ el.innerHTML = use + `<p class="small muted">Todavía no hay feedback.</p>`; return; }
   const KL = {bug:"Algo falla", idea:"Idea", duda:"No entiendo", otro:"Otro"};
   el.innerHTML = use + `<div class="fb-list">${inbox.rows.slice(0,60).map(r=>`<div class="fb-row"><div class="fb-h"><span class="tag">${esc(KL[r.kind]||r.kind)}</span><span class="small muted">${esc(inbox.names?.[r.who]?.name || "Tester")} · ${new Date(r.at||0).toLocaleDateString("es-AR",{day:"numeric",month:"short"})} · v${esc(r.ver)} · ${esc(r.tab)}${r.sheet?" › "+esc(r.sheet):""}</span></div><div class="small fb-t">${esc(r.text)}</div></div>`).join("")}</div>`;
@@ -4329,7 +4407,7 @@ setTab("hoy");
       storeOk = true;
       profileRef.onSnapshot(s=>{
         const first = !profileLoaded; profileLoaded = true;
-        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps; tourDone = !!d.tourDone; mods = d.mods && typeof d.mods==="object" ? clone(d.mods) : null;
+        if (s.exists){ const d=s.data(); if (typeof d.context==="string") context=d.context; if (typeof d.dietAvoid==="string") dietAvoid=d.dietAvoid; if (typeof d.supps==="string") supps=d.supps; tourDone = !!d.tourDone; usageStart = typeof d.usageStart==="string" ? d.usageStart : null; mods = d.mods && typeof d.mods==="object" ? clone(d.mods) : null;
           if (d.guide && typeof d.guide==="object"){ guide = {...clone(GUIDES.real), ...clone(d.guide)}; intake = d.intake ? clone(d.intake) : null; consent = d.consent ? clone(d.consent) : null; onboardNeeded = false;
             if (!Array.isArray(guide.excl) && Array.isArray(intake?.excl)) guide.excl = intake.excl.slice(); }
           else onboardNeeded = true;
