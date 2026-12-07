@@ -614,3 +614,36 @@ ok3(agoTxt('abrió',0)==='abrió hoy' && agoTxt('cargó',1)==='cargó ayer' && a
 console.log(pass3+" passed, "+fail3+" failed (missing meals, repeats, usage)");
 if (fail3) process.exitCode = 1;
 }
+
+// ---- 0.43: refined-flour cap and fixed classification per food
+{
+let pass4=0, fail4=0; const ok4=(c,m)=>{ if(c) pass4++; else { fail4++; console.log("FAIL:", m); } };
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* fat corrections','/* ---------- Component corrections') + cut('/* ---------- Component corrections','/* ---------- Refining') + cut('/* ---------- Refining questions','/* ---------- Portions') + cut('/* ---------- Portions','/* ---------- Insights') + cut('function blankAttrs','function openSheet') + cut('const KW = {','const EXPO') + cut('function mealTags','function mealExposures') + `
+var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var updateReviewScore=()=>{}; var foods=[]; var dietAvoid=''; var storeOk=false;
+function mealType(m){ return m.type; }
+` + cut('/* ---------- Cocina','/* ---------- Whoop') + cut('/* ---------- Selector','/* ---------- Mis comidas: picker') + `
+const c = clone(DEFAULT_CFG); c.meal.flourFrom = 0.4; c.meal.flourCap = 50;
+const it = (name, kcal, q, f=[], extra={}) => ({name, q, f, grams:100, explicit:false, fatItem:false, size:"M", whole:false, n:{kcal, protein_g:0, carbs_g:0, fat_g:0, fiber_g:0, sugar_g:0, glycemic_load:0}, ...extra});
+const pizza = {title:"Pizza", kcal:1000, protein_g:52, carbs_g:108, fiber_g:5, fat_g:40, sugar_g:8, glycemic_load:68, nova:3, whole_pct:0, fat_type:"desconocida", upf:false, items:[it("Masa de pizza de trigo",530,"limit",["gluten","harina","feculento"]), it("Muzzarella",440,"ok"), it("Salsa de tomate",30,"ok")]};
+const e1 = scoreMeal(pizza, c), base = clone(c); delete base.meal.flourFrom;
+const e0 = scoreMeal(pizza, base);
+ok4(e1.cappedBy==="harina" && Math.abs(e1.flourShare-0.53)<0.01 && e1.score===Math.round(50-50*0.13) && e1.score < e0.score, 'a big pizza is capped by refined flour: '+e0.score+' -> '+e1.score);
+const sourdough = {...clone(pizza), items:[it("Pan de masa madre",530,"ok",["gluten","harina"]), it("Muzzarella",440,"ok"), it("Salsa de tomate",30,"ok")]};
+ok4(scoreMeal(sourdough, c).cappedBy!=="harina", 'flour inside the guide (sourdough ok) is not capped');
+const small = {...clone(pizza), items:[it("Pan",200,"limit",["harina"]), it("Pollo",600,"ok"), it("Ensalada",200,"ok")]};
+ok4(scoreMeal(small, c).cappedBy!=="harina", 'a little bread (20%) is not capped');
+// fixed classification
+catMeta = {alias:{}, names:{}, distinct:[]};
+const m1 = {items:[it("Morcilla",340,"limit")]}, m2 = {items:[it("Morcilla",270,"avoid"), it("Aceite para freír",90,"avoid",[],{fatItem:true})]};
+ok4(fixQ(m1)===true && catMeta.q[qKey({name:"Morcilla"})]==="limit", 'the first classification is learned');
+fixQ(m2);
+ok4(m2.items[0].q==="limit" && m2.items[1].q==="avoid", 'the same food keeps its classification; fats are left alone');
+ok4(qKey({name:"1 morcilla (aprox.)"})===qKey({name:"Morcilla"}), 'quantities do not split a food');
+const hist = [{attrs:{items:[it("Morcilla",1,"limit")]}},{attrs:{items:[it("Morcilla",1,"avoid")]}},{attrs:{items:[it("Morcilla",1,"avoid")]}},{attrs:{items:[it("Chorizo",1,"limit")]}},{attrs:{items:[it("Chorizo",1,"avoid")]}},{attrs:{items:[it("Lomo",1,"ok")]}}];
+catMeta = {alias:{}, names:{}, distinct:[]};
+const sd = seedFixedQ(hist);
+ok4(sd.q[qKey({name:"Morcilla"})]==="avoid" && sd.q[qKey({name:"Chorizo"})]==="avoid" && sd.q[qKey({name:"Lomo"})]==="ok", 'history seed: most used wins, a tie goes to the stricter');
+`);
+console.log(pass4+" passed, "+fail4+" failed (flour cap, fixed classification)");
+if (fail4) process.exitCode = 1;
+}

@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.43 — 2026-12-07
+
+- Clasificación fija por alimento: la primera vez que aparece, Claude lo clasifica (dentro de la guía, a limitar, a evitar) y desde ahí se usa siempre igual. Al activarlo se toma, para cada alimento, la clasificación más usada en el historial (si empatan, la más estricta) y se actualizan las comidas guardadas. Se cambia a mano en Ajustes › Cómo se clasifica cada alimento, y eso recalcula las comidas que lo tienen. Antes, la misma morcilla salía "a limitar" un día y "a evitar" otro.
+- Tope por harina refinada: si la harina refinada fuera de la guía pasa del 40% de las calorías, la comida no pasa de 50 (baja 5 por cada 10% más). Una pizza de muzzarella de 4 porciones pasa de 54 a 44; comidas con un poco de pan o pasta no cambian. Valores editables en Avanzado.
+
 ## 0.42 — 2026-12-03
 
 Del plan para después del 17 (`docs/plans/despues-del-17.md`):

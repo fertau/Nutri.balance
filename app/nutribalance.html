@@ -290,6 +290,10 @@ details.acct[open]{padding-bottom:10px}
 .afinar{display:inline-block;margin-top:6px}
 .closebtn{margin-top:8px;align-self:flex-start}
 .endrow{display:flex;gap:10px;align-items:center;padding-top:4px}
+.qlist{display:flex;flex-direction:column}
+.qrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.qrow span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.qrow select{flex:none;max-width:52%}
 .copybtn{align-self:flex-start;min-height:48px;padding:8px 12px;font-size:14px;color:var(--accent)}
 .copybtn svg{width:18px;height:18px}
 .recq{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -687,7 +691,7 @@ const DEFAULT_CFG = {
   cv:3,   // config version: before v3 the defaults were one person's plan (see LEGACY_V2)
   weights:{natural:50, gl:27.5, protein:11.25, fiber:6.75, fat:4.5},
   meal:{glGood:12, glBad:40, proteinPer100:5, fiberPer100:1.4, fatGood:45, fatBad:90, friedPenalty:0.3, neutralKcal:80, limitW:0.6, avoidW:0.15,
-        upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, seedOil:0.1, seedOilFried:0.25, animalFat:0, unknownFat:0.05,
+        upfCap:0.5, glCapFloor:0.6, avoidCap:55, avoidFrom:0.10, avoidSlope:0.5, flourCap:50, flourFrom:0.4, seedOil:0.1, seedOilFried:0.25, animalFat:0, unknownFat:0.05,
         gluten:0, refinedFlour:0.2, refinedSugar:0.2, otherAvoid:0.15, oliveCooked:0},
   day:{alcoholPerUnit:7, alcoholMax:25, bedtime:"23:30", lateHours:2, latePenalty:5, windowHours:14, windowPenalty:0,
        maxMeals:3, extraMealPenalty:0, starchDinnerPenalty:0, dinnerFrom:"18:00", caffeineMax:4, discBudget:1, discPenalty:4, discMax:20},
@@ -888,7 +892,7 @@ function qualityPart(a, m){
   const items = (a.items||[]).filter(i=>i.name);
   if (!items.length){ const o = naturalPart(a, m); return {s:o.s, d:o.d, flagged:[]}; }
   const hasK = items.every(i=>isNum(i.n?.kcal));
-  let tot=0, acc=0, av=0; const flagged=[];
+  let tot=0, acc=0, av=0, fl=0; const flagged=[];
   const isAv = w => w!==null && w <= m.avoidW + 0.01;
   for (const i of items){
     if (!hasK && /^(caf[eé]|t[eé]\b|agua|mate\b|soda|coca.*zero|infusi)/i.test(i.name)) continue;
@@ -900,6 +904,7 @@ function qualityPart(a, m){
     if (hasK){
       if (i.parts) for (const p of i.parts){ if (!p.off && !p.removed && isAv(itemWeight(p, a, m))) av += Math.max(0,(p.n?.kcal||0)*f); }
       else if (isAv(w)) av += k;
+      if (!i.parts && w < 0.95 && Array.isArray(i.f) && i.f.includes("harina")) fl += k;   // refined flour outside the guide (pizza, pasta, bread)
     }
     if (w < 0.95){
       let name = i.name, fk = k, fw = w;
@@ -912,7 +917,7 @@ function qualityPart(a, m){
   if (a.upf && !flagged.some(x=>x.w<=m.avoidW+0.01)) s = Math.min(s, 0.85);
   const share = x => hasK && tot ? ` (${Math.round(x.k/tot*100)}% de la comida)` : "";
   const d = flagged.length ? `${Math.round(s*100)}% de calidad · ${flagged.sort((x,y)=>x.w-y.w).map(x=>`${x.name.toLowerCase()}${x.w<=m.avoidW+0.01?" (evitar)":" (limitar)"}${share(x)}`).join(", ")}` : "100% de calidad: todo lo que comiste está dentro de la guía";
-  return {s, d, flagged, avoidShare: hasK && tot ? av/tot : null};
+  return {s, d, flagged, avoidShare: hasK && tot ? av/tot : null, flourShare: hasK && tot ? fl/tot : null};
 }
 const W_KEYS = ["natural","gl","protein","fiber","fat"];
 function weightsPct(c){                                             // the configured weights, as points out of 100
@@ -953,10 +958,12 @@ function scoreMeal(a, c){
   const capQ = 100*Q.s;
   const capA = isNum(Q.avoidShare) && Q.avoidShare >= m.avoidFrom ? Math.max(0, m.avoidCap - 100*m.avoidSlope*(Q.avoidShare - m.avoidFrom)) : 100;
   const capG = small ? 100 : 100*(m.glCapFloor + (1-m.glCapFloor)*G);
-  const cap = Math.min(capQ, capA, capG);
+  //  harina  — refined flour outside the guide above flourFrom of the kcal caps the meal like something to avoid (a big pizza is not a 57)
+  const capF = isNum(m.flourFrom) && isNum(m.flourCap) && isNum(Q.flourShare) && Q.flourShare >= m.flourFrom ? Math.max(0, m.flourCap - 100*m.avoidSlope*(Q.flourShare - m.flourFrom)) : 100;
+  const cap = Math.min(capQ, capA, capG, capF);
   let score = raw, capped = false, cappedBy = null;
-  if (cap < raw){ score = cap; capped = true; cappedBy = cap===capA ? "evitar" : cap===capQ ? "calidad" : "glucosa"; parts.forEach(p=>p.pts = p.pts*cap/raw); }
-  return {status:"scored", score:Math.round(score), parts, capped, cappedBy, cap:Math.round(cap), glucose:G, quality:Q.s, avoidShare:Q.avoidShare, flagged:Q.flagged};
+  if (cap < raw){ score = cap; capped = true; cappedBy = cap===capA ? "evitar" : cap===capF ? "harina" : cap===capQ ? "calidad" : "glucosa"; parts.forEach(p=>p.pts = p.pts*cap/raw); }
+  return {status:"scored", score:Math.round(score), parts, capped, cappedBy, cap:Math.round(cap), glucose:G, quality:Q.s, avoidShare:Q.avoidShare, flourShare:Q.flourShare, flagged:Q.flagged};
 }
 function toMin(t){ if(!t) return null; const [h,m]=t.split(":").map(Number); let v=h*60+m; if (v<300) v+=1440; return v; }
 function scoreDay(list, c){
@@ -1125,7 +1132,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.42";
+const APP_VERSION = "0.43";
 const CONSENT_V = 3;   // 2: the admin sees how many meals you log per day; 3: and on which days you open the app
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -1302,6 +1309,7 @@ const st = {folds:{}, histN:30, tab:"hoy", day:logicalToday(), sheet:null, confi
 /* ---------- Data access ---------- */
 const byDay = d => meals.filter(m => m.date===d).sort((a,b)=> (toMin(a.time)||0)-(toMin(b.time)||0));
 async function persistMeal(m){
+  if (m.attrs && fixQ(m.attrs)) saveCatMeta();
   const i = meals.findIndex(x=>x.id===m.id);
   if (i>=0) meals[i]=m; else meals.push(m);
   if (storeOk){ await mealsCol.doc(m.id).set(m); }
@@ -1796,6 +1804,7 @@ function applyExtras(m, x){
 }
 function draftFromEstimate(text, j, picks){
   const d = {id:newId(), text, attrs:normalize(j || {}), source:"claude", createdAt:Date.now()};
+  if (fixQ(d.attrs)) saveCatMeta();
   resolveLib(d.attrs);
   const pk = resolvePicks(picks);
   if (pk.length) addFoodsToAttrs(d.attrs, pk);
@@ -2230,6 +2239,7 @@ function insights(a, e, ctx={}){
   (a.avoid_other||[]).forEach(x=>worst.push({w:m.otherAvoid*100, t:x.charAt(0).toUpperCase()+x.slice(1), d:"Está en tu lista de cosas a evitar."}));
   if (a.fat_type==="oliva_cocida") worst.push({w:m.oliveCooked*100, t:"Oliva usado para cocinar", d:gtx("olive")});
   if (P.protein && P.protein.s<0.5) worst.push({w:lost("protein"), t:"Poca proteína", d:(ctx.type==="almuerzo"||ctx.type==="cena") && (a.kcal||0)>=350 ? `${r0(a.protein_g)} g. ${gtx("proteinMain")}` : `${r0(a.protein_g)} g. ${gtx("proteinSmall")}`});
+  if (e.cappedBy==="harina") worst.push({w:95, t:"Mucha harina refinada", d:`${Math.round((e.flourShare||0)*100)}% de las calorías son harina refinada (masa, pasta, pan) fuera de tu guía. Pasando del ${Math.round(cfg.meal.flourFrom*100)}%, la comida no puede pasar de ${e.cap}.`});
   if (P.gl && P.gl.s<0.5) worst.push({w:e.cappedBy==="glucosa" ? 60 : lost("gl"), t:"Carga glucémica alta", d:`${r0(a.glycemic_load)}. ${gtx("gl")}${e.cappedBy==="glucosa"?`: por esto el score no puede pasar de ${e.cap}`:""}. ${gtx("glFix")}`});
   if (P.fiber && P.fiber.s<0.4) worst.push({w:lost("fiber"), t:"Poca fibra", d:`${r0(a.fiber_g)} g. ${gtx("fiber")}`});
   if (P.fat && P.fat.s<0.4) worst.push({w:lost("fat"), t:"Comida muy grasa", d:`${r0(a.fat_g)} g de grasa en una comida. ${gtx("fat")}`});
@@ -2478,6 +2488,54 @@ let catMeta = {alias:{}, names:{}, distinct:[]}, catRef = null;
 const ckey = n => words(cleanName(n)).join(" ");
 function canon(k){ let x = k, g = 0; while (catMeta.alias && catMeta.alias[x] && g++ < 6) x = catMeta.alias[x]; return x; }
 async function saveCatMeta(){ catMeta.updatedAt = Date.now(); if (storeOk && catRef){ try{ await catRef.set(catMeta); }catch{} } }
+// Fixed classification: once a food is classified (dentro, limitar, evitar), every later meal uses the same; it changes only from Ajustes.
+// Claude's call on the same food varied between meals (the same morcilla came back as "limit" one day and "avoid" another).
+const QV = ["ok","limit","avoid"];
+const qKey = i => canon(ckey(i?.name||""));
+function fixQ(a, learn=true){
+  catMeta.q = catMeta.q || {};
+  let added = false;
+  for (const i of (a?.items||[])){
+    if (!i?.name || isFatItem(i) || i.parts) continue;
+    const k = qKey(i); if (!k) continue;
+    if (catMeta.q[k]) i.q = catMeta.q[k];
+    else if (learn && QV.includes(i.q)){ catMeta.q[k] = i.q; if (!catMeta.names[k]) catMeta.names = {...catMeta.names, [k]:i.name}; added = true; }
+  }
+  return added;
+}
+// once, from the history: the classification used most wins; on a tie, the stricter one
+function seedFixedQ(list){
+  const votes = {}, names = {};
+  for (const m of list) for (const i of (m.attrs?.items||[])){
+    if (!i?.name || isFatItem(i) || i.parts || !QV.includes(i.q)) continue;
+    const k = qKey(i); if (!k) continue;
+    (votes[k] = votes[k] || {ok:0, limit:0, avoid:0})[i.q]++; names[k] = names[k] || i.name;
+  }
+  const q = {...(catMeta.q||{})};
+  for (const [k, v] of Object.entries(votes)) if (!q[k]) q[k] = ["avoid","limit","ok"].sort((x,y)=>v[y]-v[x])[0];
+  return {q, names};
+}
+// meals whose items differ from the fixed classification get it (and are saved), so every screen scores them the same
+async function applyFixedQAll(){
+  const changed = [];
+  for (const m of meals){
+    if (!(m.attrs?.items||[]).length) continue;
+    const before = JSON.stringify(m.attrs.items.map(i=>i.q||""));
+    fixQ(m.attrs, false);
+    if (JSON.stringify(m.attrs.items.map(i=>i.q||"")) !== before) changed.push(m);
+  }
+  if (storeOk) for (const m of changed){ try{ await mealsCol.doc(m.id).set(m); }catch{} }
+  return changed.length;
+}
+let catLoaded = false, mealsLoaded = false, qSeeding = false;
+async function maybeSeedQ(){
+  if (!catLoaded || !mealsLoaded || catMeta.qSeeded || qSeeding) return;
+  qSeeding = true;
+  const {q, names} = seedFixedQ(meals);
+  catMeta.q = q; catMeta.names = {...names, ...(catMeta.names||{})}; catMeta.qSeeded = true;
+  await saveCatMeta();
+  if (await applyFixedQAll()) renderAll();
+}
 function lev(a, b){
   if (a===b) return 0; if (!a.length) return b.length; if (!b.length) return a.length;
   let prev = Array.from({length:b.length+1}, (_,j)=>j);
@@ -2661,6 +2719,7 @@ async function buildFromSelection(s){
     const text = SECS.filter(([k])=>fresh.some(x=>x.sec===k)).map(([k,l])=>`${l}: ${fresh.filter(x=>x.sec===k).map(x=>x.name).join(", ")}`).join(". ");
     const j = await sample.json(buildPrompt(text, false, {noLib:true}), {modelTier:"quick"});
     a = normalize(j || {}); extras = normExtras(j?.extras); src = "claude";
+    if (fixQ(a)) saveCatMeta();
     a.items.forEach(i=>{ if (!i.sec){ const f = fresh.find(x=>normName(i.name).includes(normName(x.name).split(" ")[0])); if (f) i.sec = f.sec; } });
   } else { a = blankAttrs(""); a.fat_type = "ninguna"; a.confidence = "alta"; }
   for (const x of sel.filter(x=>x.src==="hist")){
@@ -3438,6 +3497,7 @@ function renderScoring(){
   <div class="panel folds">
     ${fold("cfgTargets", "Objetivos y exclusiones", targets)}
     ${fold("cfgGuide", "Tu guía", guideBody(), esc(guide.name||"Personalizada"))}
+    ${fold("cfgQ", "Cómo se clasifica cada alimento", qListBody())}
     ${fold("cfgCtx", "Contexto para la lectura semanal", `<p class="small muted" style="margin:0">Texto libre que se envía a Claude solo al generar la lectura semanal. Queda en tu espacio privado de esta página.</p>
     <textarea id="ctxText" placeholder="Ej: objetivos, condiciones a tener en cuenta, horario de entrenamiento">${esc(context)}</textarea>`, context.trim() ? "" : "vacío")}
   </div>
@@ -3469,6 +3529,8 @@ function renderScoring(){
     ${p("meal.avoidW","Valor de un componente a evitar (0–1)",`Según tu guía: ${esc(guide.avoid.slice(0,90))}…`,0.05)}
     ${p("meal.avoidFrom","Tope por algo a evitar: desde qué parte de las calorías (0–1)","0,10 = si lo que está fuera de la guía pasa del 10% de la comida, se activa el tope.",0.05)}
     ${p("meal.avoidCap","Tope por algo a evitar: máximo de la comida","Con 10% a evitar, la comida no pasa de este valor; baja 5 puntos por cada 10% más.")}
+    ${p("meal.flourFrom","Tope por harina refinada: desde qué parte de las calorías (0–1)","0,40 = si la harina refinada fuera de tu guía (masa de pizza, pasta, pan) pasa del 40% de la comida, se activa el tope.",0.05)}
+    ${p("meal.flourCap","Tope por harina refinada: máximo de la comida","Con 40% de harina refinada, la comida no pasa de este valor; baja 5 puntos por cada 10% más.")}
     ${p("day.discBudget","Porciones fuera de la guía permitidas por día","1 porción = 143 kcal (600 kJ) de algo a evitar. Ej.: puñado de papas fritas ≈ 1; paquete grande ≈ 5.",0.5)}
     ${p("day.discPenalty","Resta al día por cada porción de más","",1)}
     ${p("meal.glCapFloor","Tope glucémico: piso (0–1)","0,6 = con carga glucémica alta la comida no pasa de 60.",0.05)}
@@ -4041,7 +4103,7 @@ document.addEventListener("click", async e=>{
     case "recalcGo": {
       const v = cfgVersion(cfg); const todo = meals.filter(m=>m.cfgVersion!==v);
       b.disabled = true; let n=0;
-      for (const m of todo){ const e=scoreMeal(m.attrs,cfg); const u={...m, status:e.status, score:e.status==="scored"?e.score:null, cfgVersion:v, updatedAt:Date.now()};
+      for (const m of todo){ fixQ(m.attrs, false); const e=scoreMeal(m.attrs,cfg); const u={...m, status:e.status, score:e.status==="scored"?e.score:null, cfgVersion:v, updatedAt:Date.now()};
         const i=meals.findIndex(x=>x.id===m.id); meals[i]=u; if (storeOk){ try{ await mealsCol.doc(m.id).set(u); }catch{ break; } } n++; $("#cfgStatus").textContent = `Recalculando ${n}/${todo.length}…`; }
       $("#cfgStatus").textContent = `${n} registros recalculados con ${v}.`; b.disabled=false; renderAll(); break; }
   }
@@ -4293,6 +4355,25 @@ function renderInbox(){
   const KL = {bug:"Algo falla", idea:"Idea", duda:"No entiendo", otro:"Otro"};
   el.innerHTML = use + `<div class="fb-list">${inbox.rows.slice(0,60).map(r=>`<div class="fb-row"><div class="fb-h"><span class="tag">${esc(KL[r.kind]||r.kind)}</span><span class="small muted">${esc(inbox.names?.[r.who]?.name || "Tester")} · ${new Date(r.at||0).toLocaleDateString("es-AR",{day:"numeric",month:"short"})} · v${esc(r.ver)} · ${esc(r.tab)}${r.sheet?" › "+esc(r.sheet):""}</span></div><div class="small fb-t">${esc(r.text)}</div></div>`).join("")}</div>`;
 }
+// Ajustes: every food keeps one classification; changing it here rescores the meals that have it
+const QL = {ok:"Dentro", limit:"A limitar", avoid:"A evitar"};
+function qListBody(){
+  const all = Object.entries(catMeta.q||{}).map(([k,q])=>({k, q, name:catMeta.names?.[k] || k}));
+  if (!all.length) return `<p class="small muted" style="margin:0">Todavía no hay alimentos clasificados. Se van guardando a medida que registrás comidas.</p>`;
+  const f = normName(st.qFilter||""), rank = {avoid:0, limit:1, ok:2};
+  const list = all.filter(x=>!f || normName(x.name).includes(f)).sort((a,b)=>rank[a.q]-rank[b.q] || a.name.localeCompare(b.name));
+  return `<p class="small muted" style="margin:0">La primera vez que aparece un alimento, Claude lo clasifica según tu guía y desde ahí se usa siempre igual. Si no estás de acuerdo, cambialo acá: se recalculan las comidas que lo tienen.</p>
+    <input type="search" id="qFilter" placeholder="Buscar alimento" value="${esc(st.qFilter||"")}" aria-label="Buscar alimento">
+    <div class="qlist">${list.slice(0,60).map(x=>`<label class="qrow"><span>${esc(capFirst(x.name))}</span><select data-qk="${esc(x.k)}" aria-label="Clasificación de ${esc(x.name)}">${QV.map(v=>`<option value="${v}" ${v===x.q?"selected":""}>${QL[v]}</option>`).join("")}</select></label>`).join("")}</div>
+    ${list.length>60 ? `<p class="small muted" style="margin:0">Mostrando 60 de ${list.length}. Buscá para ver el resto.</p>` : ""}`;
+}
+async function setFoodQ(k, v){
+  if (!QV.includes(v)) return;
+  catMeta.q = {...(catMeta.q||{}), [k]:v}; await saveCatMeta();
+  const hit = meals.filter(m=>(m.attrs?.items||[]).some(i=>!isFatItem(i) && !i.parts && qKey(i)===k));
+  for (const m of hit){ fixQ(m.attrs, false); const e = scoreMeal(m.attrs, cfg); m.status = e.status; m.score = e.status==="scored" ? e.score : null; m.updatedAt = Date.now(); if (storeOk){ try{ await mealsCol.doc(m.id).set(m); }catch{} } }
+  renderAll(); showToast(hit.length ? `Listo: ${hit.length} ${hit.length===1?"comida recalculada":"comidas recalculadas"}.` : "Listo.");
+}
 function testersPanel(){
   return isOwner ? `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Testers: uso y feedback</h2><button class="btn" data-action="inboxLoad">${inbox?"Actualizar":"Ver"}</button></div><div id="inbox"></div></div>` : "";
 }
@@ -4338,6 +4419,8 @@ document.addEventListener("click", ev => {
   }
 });
 document.addEventListener("change", ev => { if (ev.target.id==="gConsent"){ readIntakeInputs(); renderGate(); } });
+document.addEventListener("change", async ev => { const k = ev.target?.dataset?.qk; if (k) await setFoodQ(k, ev.target.value); });
+document.addEventListener("input", ev => { if (ev.target.id!=="qFilter") return; st.qFilter = ev.target.value; const pos = ev.target.selectionStart; renderScoring(); const q = $("#qFilter"); if (q){ q.focus(); q.setSelectionRange(pos, pos); } });
 document.addEventListener("change", async ev => {                     // Ajustes › Qué registrás
   const k = ev.target.dataset?.mod; if (!k) return;
   mods = {...Object.fromEntries(MODS.map(([m])=>[m, modOn(m)])), [k]: ev.target.checked};
@@ -4420,14 +4503,14 @@ setTab("hoy");
       foodsCol = profileRef.collection("foods");
       foodsCol.onSnapshot(s=>{ foods = s.docs.map(d=>({id:d.id, ...clone(d.data())})); if (st.sheet?.mode==="lib" && st.sheet.view==="list") renderLibSheet(); else if (st.sheet?.mode==="recipe") renderRecipeSheet(); else renderLibPick(); if (st.tab==="scoring") renderScoring(); if (st.tab==="cocina") renderKitchen(); }, ()=>{});
       const kitchenCol = profileRef.collection("kitchen"); pantryRef = kitchenCol.doc("pantry"); shopRef = kitchenCol.doc("shopping"); catRef = kitchenCol.doc("catalog");
-      catRef.onSnapshot(s=>{ if (s.exists){ catMeta = {alias:{}, names:{}, distinct:[], ...clone(s.data())}; if (st.sheet){ st.sheet._cat = null; if (st.sheet.mode==="dups") renderDupSheet(); else if (st.sheet.entry==="pick" && !st.sheet.draft) renderPick(true); } if (st.tab==="scoring") renderScoring(); } }, ()=>{});
+      catRef.onSnapshot(s=>{ catLoaded = true; if (s.exists){ catMeta = {alias:{}, names:{}, distinct:[], ...clone(s.data())}; if (st.sheet){ st.sheet._cat = null; if (st.sheet.mode==="dups") renderDupSheet(); else if (st.sheet.entry==="pick" && !st.sheet.draft) renderPick(true); } if (st.tab==="scoring") renderScoring(); } maybeSeedQ(); }, ()=>{ catLoaded = true; maybeSeedQ(); });
       pantryRef.onSnapshot(s=>{ if (s.exists){ pantry = {items:[], today:[], ...clone(s.data())}; if (pantry.todayDate && pantry.todayDate!==logicalToday()) pantry.today = []; if (st.tab==="cocina") renderKitchen(); } }, ()=>{});
       shopRef.onSnapshot(s=>{ if (s.exists){ shop = {items:[], ...clone(s.data())}; if (st.tab==="cocina") renderKitchen(); } }, ()=>{});
       daysCol = profileRef.collection("days");
       daysCol.onSnapshot(s=>{ dayMeta = {}; s.docs.forEach(d=>{ dayMeta[d.id] = clone(d.data()); }); renderAll(); }, ()=>{});
       whoopRef = db.doc("data/users/"+uid+"/whoop");
       if (WEARABLES) whoopRef.onSnapshot(s=>{ if (s.exists){ whoop = clone(s.data()); if(!whoop.nights) whoop.nights={}; renderAll(); } applyNav(); }, ()=>{});
-      mealsCol.onSnapshot(s=>{ meals = s.docs.map(d=>({id:d.id, ...clone(d.data())})); renderAll(); syncUsage(); },
+      mealsCol.onSnapshot(s=>{ meals = s.docs.map(d=>({id:d.id, ...clone(d.data())})); mealsLoaded = true; renderAll(); syncUsage(); maybeSeedQ(); },
         err=>{ banner("Se perdió la conexión con el almacenamiento. Recargá la página."); });
     } else {
       banner("Sin almacenamiento disponible en esta vista: lo que registres se pierde al cerrar.");

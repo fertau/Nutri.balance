@@ -14,12 +14,13 @@ El número lo calcula la app con reglas fijas y visibles. Claude no decide el pu
 
 Son los pesos por defecto. Se pueden cambiar en Ajustes y la guía "Baja en carbohidratos" y el objetivo "Cuidar la glucosa" le dan más peso a la carga glucémica. Se normalizan a 100.
 
-Cuando la comida tiene componentes, la calidad sale de la clasificación de cada uno. Cuando no los tiene, sale de la parte de alimentos naturales (o NOVA) menos las penalidades del perfil: gluten, harinas, azúcar, aceites de semillas, oliva cocido y exclusiones personales.
+Cuando la comida tiene componentes, la calidad sale de la clasificación de cada uno. Esa clasificación queda fija por alimento: la primera vez que aparece, Claude la decide según la guía y después se usa siempre la misma (al activarlo se toma, para cada alimento, la más usada en el historial; si empatan, la más estricta). Se puede cambiar en Ajustes › Cómo se clasifica cada alimento, y eso recalcula las comidas que lo tienen. Cuando no los tiene, sale de la parte de alimentos naturales (o NOVA) menos las penalidades del perfil: gluten, harinas, azúcar, aceites de semillas, oliva cocido y exclusiones personales.
 
-Tres topes, para que los buenos macros no escondan un problema:
+Cuatro topes, para que los buenos macros no escondan un problema:
 
 - El puntaje nunca supera la calidad.
 - Si lo que está "a evitar" pasa del 10% de las calorías, la comida no pasa de 55 y baja 5 puntos por cada 10% adicional.
+- Si la harina refinada fuera de la guía (masa de pizza, pasta, pan, rebozado) pasa del 40% de las calorías, la comida no pasa de 50 y baja 5 puntos por cada 10% adicional. Así una pizza grande no queda por encima de un asado con una morcilla.
 - Con carga glucémica alta, la comida tiene un máximo (60 con CG 40 o más). No se aplica a comidas de menos de 300 kcal: una fruta sola no es una comida de glucosa alta.
 
 En comidas de menos de 300 kcal los macros pesan la mitad. Las de menos de 80 kcal son neutras. Si falta un dato, la comida queda "sin evaluar", nunca en cero. Al ajustar porciones, un componente sin valor cuenta como cero (un bife no tiene carga glucémica); si no lo tiene ningún componente, la comida queda "sin evaluar".
