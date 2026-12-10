@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.44 — 2026-12-10 (sin publicar: sale el 16)
+
+- Platos para completar en Elegir: al elegir una ensalada, milanesa, hamburguesa, pasta o tostadas aparece debajo "Completá la ensalada" con opciones (base, con qué, aderezo; de qué y cocción para la milanesa). Es opcional: si no elegís nada queda como antes. Cada cosa elegida se suma como un alimento aparte (rúcula, tomate, aceite de oliva), así la lista guarda ingredientes y no cada combinación. En la milanesa, "de pollo" y "al horno" van al nombre y, si ya existe en tu lista, se usa esa. La comida se llama como el plato armado ("Ensalada de rúcula, tomate y aceite de oliva"). Las opciones que más comés aparecen primero.
+
 ## 0.43 — 2026-12-07
 
 - Clasificación fija por alimento: la primera vez que aparece, Claude lo clasifica (dentro de la guía, a limitar, a evitar) y desde ahí se usa siempre igual. Al activarlo se toma, para cada alimento, la clasificación más usada en el historial (si empatan, la más estricta) y se actualizan las comidas guardadas. Se cambia a mano en Ajustes › Cómo se clasifica cada alimento, y eso recalcula las comidas que lo tienen. Antes, la misma morcilla salía "a limitar" un día y "a evitar" otro.

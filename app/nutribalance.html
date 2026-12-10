@@ -439,6 +439,8 @@ details.acct[open]{padding-bottom:10px}
 .pk-secrow{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);padding:10px 0 2px;border-top:1px solid var(--line)}
 .pk-secrow:first-of-type{border-top:0;padding-top:2px}
 .pp.per{align-items:center}
+.pk-dish{display:flex;flex-direction:column;gap:4px;border:1px solid var(--accent);border-radius:12px;padding:10px 12px 12px;background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.pk-dishsel{display:inline-flex;align-items:center;gap:0}
 .pk-sim{display:flex;flex-direction:column;gap:8px;border:1px solid var(--accent);border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .pk-sim b{font-size:14px}
 .pk-dup{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);border:1px dashed var(--line);border-radius:10px;padding:4px 4px 4px 12px}
@@ -1132,7 +1134,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.43";
+const APP_VERSION = "0.44";
 const CONSENT_V = 3;   // 2: the admin sees how many meals you log per day; 3: and on which days you open the app
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -2391,7 +2393,7 @@ async function evaluate(){
   const s = st.sheet; if (!s) return;
   if (s.entry==="pick"){
     if (!(s.sel||[]).length){ $("#evalStatus").textContent = "Elegí al menos un alimento."; return; }
-    s.busy = true; const btn = $("#btnEval"); if (btn){ btn.disabled = true; btn.textContent = (s.sel||[]).some(x=>x.src==="new") ? "Estimando lo nuevo…" : "Armando…"; }
+    s.busy = true; const btn = $("#btnEval"); if (btn){ btn.disabled = true; btn.textContent = expandSel(s.sel, catalogFor(s)).some(x=>x.src==="new") ? "Estimando lo nuevo…" : "Armando…"; }
     try{ s.draft = await buildFromSelection(s); if (st.sheet!==s) return; s.step = "portions"; $("#composeBox").hidden = true; renderReview(); }
     catch(e){ if (st.sheet!==s) return; $("#evalStatus").textContent = e?.code==="no_sample" ? "Para alimentos nuevos hace falta Claude. Quitalos o usá Escribir." : (ERR[e?.code] || "No se pudo estimar. Reintentá."); }
     finally{ s.busy = false; const b2 = $("#btnEval"); if (b2){ b2.disabled = false; b2.innerHTML = "Siguiente: porciones" + ICO.arrow; } }
@@ -2618,10 +2620,13 @@ function renderPick(listOnly){
       + `<div class="pk-h">${hist.length ? "Lo que más comés" : "Sugerencias"}</div><div class="chips">${hist.concat(seedHist).map(e=>chip("hist", e.key, e.name)).join("")}${seed.map(n=>chip("new", ckey(n), n)).join("")}</div>`
       + (!hist.length && !seed.length ? `<p class="small muted" style="margin:0">Buscá un alimento arriba. Lo que registres va armando tu lista.</p>` : "");
   }
-  const tray = lightMeal(s) ? `<div class="chips">${sel.map(x=>`<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)} ✕</button>`).join("")}</div>` : SECS.filter(([k])=>sel.some(x=>x.sec===k)).map(([k,l])=>`<div class="pk-row"><span class="pk-sec">${l}</span><div class="chips">${sel.filter(x=>x.sec===k).map(x=>`<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)}${x.src==="new"?` <span class="pk-tag">nuevo</span>`:""} <span aria-hidden="true">×</span></button>`).join("")}</div></div>`).join("");
+  const trayChip = x => dishDef(x)
+    ? `<span class="pk-dishsel"><button class="chip pk-sel" data-action="dishEdit" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Completar ${esc(x.name)}">${esc(x.name)} <span class="pk-tag">${s.dishOpen===x.src+":"+x.key?"armando":"armar"}</span></button><button class="iconbtn" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${IC.x}</button></span>`
+    : `<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)}${x.src==="new"?` <span class="pk-tag">nuevo</span>`:""} <span aria-hidden="true">×</span></button>`;
+  const tray = lightMeal(s) ? `<div class="chips">${sel.map(trayChip).join("")}</div>` : SECS.filter(([k])=>sel.some(x=>x.sec===k)).map(([k,l])=>`<div class="pk-row"><span class="pk-sec">${l}</span><div class="chips">${sel.filter(x=>x.sec===k).map(trayChip).join("")}</div></div>`).join("");
   const sim = s.pkSim ? `<div class="pk-sim" role="status"><b>¿Es alguno de estos?</b><span class="small muted">Para no duplicar «${esc(s.pkSim.name)}» en tu lista.</span><div class="chips">${s.pkSim.list.map(e=>e.lib ? chip("lib", e.id, e.name, ` <span class="pk-tag">Mis comidas</span>`) : chip("hist", e.key, e.name)).join("")}</div><div class="row"><button class="btn ghost" data-action="pkAddNew">Agregar «${esc(s.pkSim.name)}» como nuevo</button><button class="linkbtn" data-action="pkSimClose">Cancelar</button></div></div>` : "";
   const dupN = !s.pkSim && !q ? dupBanner(cat) : "";
-  const listHTML = `${sim}${dupN}<div class="pk-list">${list}</div>${sel.length ? `<div class="pk-tray"><div class="pk-h">Tu comida</div>${tray}</div>` : ""}`;
+  const listHTML = `${sim}${dupN}<div class="pk-list">${list}</div>${sel.length ? `<div class="pk-tray"><div class="pk-h">Tu comida</div>${tray}</div>` : ""}${dishPanel(s, cat)}`;
   if (listOnly && $("#pkBody")){ $("#pkBody").innerHTML = listHTML; return; }
   box.innerHTML = `
     ${lightMeal(s) ? "" : `<div class="secbar" role="group" aria-label="Parte de la comida">${SECS.map(([k,l])=>`<button data-action="pkSec" data-v="${k}" aria-pressed="${(s.sec||"principal")===k}">${l}</button>`).join("")}</div>`}
@@ -2648,22 +2653,93 @@ function dupBanner(cat){
   const n = dupClusters(cat).length; if (!n) return "";
   return `<div class="pk-dup"><span>${n} ${n===1?"posible duplicado":"posibles duplicados"} en tu lista de alimentos</span><button class="linkbtn" data-action="dupOpen">Revisar</button><button class="iconbtn" data-action="dupSnooze" aria-label="Ahora no">${IC.x}</button></div>`;
 }
+/* ---------- Platos para completar: elegís el plato y después con qué ---------- */
+// Each choice is added as its own item, so the list keeps ingredients instead of every combination
+// (23 different salads were 23 entries). Groups with name:true change the dish's name instead (Milanesa de pollo al horno).
+// drop:"any": once something is chosen the dish is just its parts (a salad is what's in it).
+const DISHES = [
+  {id:"ensalada", re:/^ensalada\b/, label:"Ensalada", title:"la ensalada", drop:"any", groups:[
+    {l:"Base", o:["Lechuga","Rúcula","Espinaca","Repollo"]},
+    {l:"Con", o:["Tomate","Zanahoria","Cebolla","Pepino","Palta","Choclo","Huevo duro","Queso","Atún al agua","Pollo","Aceitunas","Semillas"]},
+    {l:"Aderezo", o:["Aceite de oliva","Limón","Vinagre"]}]},
+  {id:"milanesa", re:/^milanesa\b/, label:"Milanesa", title:"la milanesa", groups:[
+    {l:"De", one:true, name:true, pre:"de ", o:["carne","pollo","berenjena","soja"]},
+    {l:"Cocción", one:true, name:true, o:["al horno","frita","en air fryer"]},
+    {l:"Arriba", o:["Huevo frito",{t:"Napolitana", add:["Jamón cocido","Queso muzzarella","Salsa de tomate"]}]},
+    {l:"Con", o:["Puré de papas","Papas fritas","Ensalada verde","Arroz blanco cocido"]}]},
+  {id:"hamburguesa", re:/^hamburguesa\b/, label:"Hamburguesa", title:"la hamburguesa", groups:[
+    {l:"Con", o:["Pan de hamburguesa","Queso cheddar","Huevo frito","Panceta","Lechuga","Tomate","Cebolla","Palta","Pepinillos"]},
+    {l:"Al lado", o:["Papas fritas","Ensalada verde"]}]},
+  {id:"pasta", re:/^(fideo|tallarin|fettuccin|spaghett|espaguet|noqui|raviol|sorrentino|canelon|lasagn|lasan|pasta)/, label:"Pasta", title:"la pasta", groups:[
+    {l:"Salsa", o:["Salsa de tomate","Salsa bolognesa","Salsa blanca","Salsa 4 quesos","Pesto","Aceite de oliva"]},
+    {l:"Arriba", o:["Queso rallado","Parmesano"]}]},
+  {id:"tostadas", re:/^tostad/, label:"Tostadas", title:"las tostadas", groups:[
+    {l:"Pan", one:true, base:true, o:["Pan de masa madre","Pan integral","Pan blanco tostado"]},
+    {l:"Con", o:["Palta","Queso","Huevo","Tomate","Mantequilla de maní","Mermelada","Manteca"]}]}
+];
+const optLabel = o => typeof o==="string" ? o : o.t;
+const optItems = o => typeof o==="string" ? [o] : (o.add||[]);
+const dishOf = name => { const n = normName(name); return DISHES.find(d=>d.re.test(n)) || null; };
+const dishDef = x => x?.dish ? DISHES.find(d=>d.id===x.dish.id) : null;
+// what one selected dish turns into: the base item (or none), the added items and the name shown
+function dishParts(x, cat){
+  const d = dishDef(x), p = x.dish.pick || {};
+  const chosen = d.groups.flatMap((g,gi)=>(p[gi]||[]).map(t=>({g, o:g.o.find(o=>optLabel(o)===t)})).filter(c=>c.o));
+  const bits = chosen.filter(c=>c.g.name).map(c=>(c.g.pre||"")+optLabel(c.o));
+  const adds = chosen.filter(c=>!c.g.name);
+  const items = adds.flatMap(c=>optItems(c.o));
+  const drop = d.drop==="any" ? items.length>0 : adds.some(c=>c.g.base);
+  let base = x.dish.base;
+  if (bits.length){ const nm = [d.label, ...bits].join(" "), k = canon(ckey(nm)); base = (cat||[]).some(e=>e.key===k) ? {src:"hist", key:k, name:nm} : {src:"new", key:ckey(nm), name:nm}; }
+  const labels = adds.map(c=>optLabel(c.o).toLowerCase());
+  const name = drop ? `${d.label} de ${andList(labels)}` : labels.length ? `${base.name} con ${andList(labels)}` : base.name;
+  return {base: drop ? null : base, items, name};
+}
+function itemSel(name, sec, cat){ const k = canon(ckey(name)), e = (cat||[]).find(c=>c.key===k); return e ? {src:"hist", key:k, name:e.name, sec} : {src:"new", key:ckey(name), name, sec}; }
+// the selection as the meal is built from it: each dish becomes its parts
+function expandSel(sel, cat){
+  return (sel||[]).flatMap(x=>{ if (!dishDef(x)) return [x]; const pr = dishParts(x, cat); return [...(pr.base ? [{...pr.base, sec:x.sec}] : []), ...pr.items.map(n=>itemSel(n, x.sec, cat))]; });
+}
+function dishPanel(s, cat){
+  const x = (s.sel||[]).find(y=>y.src+":"+y.key===s.dishOpen), d = dishDef(x); if (!d) return "";
+  const p = x.dish.pick || {}, freq = Object.fromEntries(cat.map(e=>[e.key, e.n]));
+  const fq = o => { const its = optItems(o); return its.length ? Math.max(...its.map(n=>freq[canon(ckey(n))]||0)) : 0; };
+  return `<div class="pk-dish" id="dishBox"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Completá ${d.title}</b><button class="linkbtn" data-action="dishDone">Listo</button></div>
+    <span class="small muted">Opcional. Queda: ${esc(x.name)}</span>
+    ${d.groups.map((g,gi)=>{ const os = g.name ? g.o : g.o.map((o,i)=>({o,i})).sort((a,b)=>fq(b.o)-fq(a.o) || a.i-b.i).map(z=>z.o);
+      return `<div class="pk-h">${g.l}</div><div class="chips">${os.map(o=>{ const t = optLabel(o), on = (p[gi]||[]).includes(t); return `<button class="chip pk" data-action="dishOpt" data-g="${gi}" data-t="${esc(t)}" aria-pressed="${on}">${on?"✓ ":""}${esc(g.name?capFirst(t):t)}</button>`; }).join("")}</div>`; }).join("")}</div>`;
+}
+function dishOpt(gi, t){
+  const s = st.sheet, x = (s?.sel||[]).find(y=>y.src+":"+y.key===s.dishOpen), d = dishDef(x); if (!d) return;
+  const g = d.groups[gi]; if (!g) return;
+  const p = x.dish.pick = x.dish.pick || {}, cur = p[gi] || [];
+  p[gi] = cur.includes(t) ? cur.filter(v=>v!==t) : g.one ? [t] : [...cur, t];
+  x.name = dishParts(x, catalogFor(s)).name;
+  renderPick(true);
+}
 function pkToggle(src, key, name, force){
   const s = st.sheet; if (!s) return;
   s.sel = s.sel || [];
+  if (src==="new" && dishOf(name)) force = true;
   if (src==="new" && !force && !s.sel.some(x=>x.src===src && x.key===key)){
     const list = similarTo(name, catalogFor(s)).filter(e=>!s.sel.some(x=>x.key===(e.lib?e.id:e.key)));
     if (list.length){ s.pkSim = {name, key, list}; renderPick(true); return; }
   }
   s.pkSim = null;
   const k = s.sel.findIndex(x=>x.src===src && x.key===key);
-  if (k>=0){ s.sel.splice(k,1); }
+  let dish = null;
+  if (k>=0){ s.sel.splice(k,1); if (s.dishOpen===src+":"+key) s.dishOpen = null; }
   else {
     let sec = s.sec || "principal";
     if (src==="hist"){ const e = catalogFor(s).find(x=>x.key===key); if (e && !s.secTouched) sec = guessSec(e, s); if (ALC_RE.test(key) || DRINK_RE.test(key)) sec = "bebida"; }
-    s.sel.push({src, key, name, sec});
+    const d = src!=="lib" ? dishOf(name) : null;
+    const x = {src, key, name, sec};
+    if (d){ x.dish = {id:d.id, base:{src, key, name}, pick:{}}; s.dishOpen = src+":"+key; dish = d; }
+    s.sel.push(x);
   }
-  s.pkq = ""; renderPick(); const inp = $("#pkSearch"); if (inp && src!=="lib") inp.focus();
+  s.pkq = ""; renderPick();
+  if (dish){ $("#dishBox")?.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
+  const inp = $("#pkSearch"); if (inp && src!=="lib") inp.focus();
 }
 function openDups(){
   const prev = st.sheet && st.sheet.mode!=="dups" ? st.sheet : null;
@@ -2711,7 +2787,7 @@ async function dupDistinct(){
   await saveCatMeta(); s.status = "Anotado: no vuelven a aparecer juntos."; renderDupSheet();
 }
 async function buildFromSelection(s){
-  const sel = s.sel||[], cat = catalogFor(s);
+  const cat = catalogFor(s), named = s.sel||[], sel = expandSel(named, cat);
   const fresh = sel.filter(x=>x.src==="new");
   let a, extras = null, src = "pick";
   if (fresh.length){
@@ -2735,8 +2811,8 @@ async function buildFromSelection(s){
   if (a.items.some(isFatItem) && a.fat_type==="ninguna" && !a.items.filter(isFatItem).some(i=>i.ft)) a.fat_type = "desconocida";
   a.tags = [...new Set([...(a.tags||[]), ...mealTagsFromItems(a)])];
   applyPortions(a);
-  a.title = (sel.filter(x=>x.sec!=="bebida").map(x=>x.name).join(", ") || sel.map(x=>x.name).join(", ")).slice(0,60);
-  const d = {id:newId(), text:sel.map(x=>`${SEC_L[x.sec]}: ${x.name}`).join("; "), attrs:a, source:src, createdAt:Date.now()};
+  a.title = (named.filter(x=>x.sec!=="bebida").map(x=>x.name).join(", ") || named.map(x=>x.name).join(", ")).slice(0,60);
+  const d = {id:newId(), text:named.map(x=>`${SEC_L[x.sec]}: ${x.name}`).join("; "), attrs:a, source:src, createdAt:Date.now()};
   if (extras){ d.extras = extras; d.extrasOn = true; }
   initRefine(d);
   return d;
@@ -4068,7 +4144,10 @@ document.addEventListener("click", async e=>{
     case "dupMerge": await dupMerge(); break;
     case "dupDistinct": await dupDistinct(); break;
     case "dupSkip": { const s = st.sheet; if (s?.group){ s.skip.push([...s.group].sort().join("|")); s.status = ""; renderDupSheet(); } break; }
-    case "pkDel": { const s=st.sheet; if (!s) break; s.sel = (s.sel||[]).filter(x=>!(x.src===b.dataset.src && x.key===b.dataset.key)); renderPick(true); break; }
+    case "pkDel": { const s=st.sheet; if (!s) break; s.sel = (s.sel||[]).filter(x=>!(x.src===b.dataset.src && x.key===b.dataset.key)); if (s.dishOpen===b.dataset.src+":"+b.dataset.key) s.dishOpen = null; renderPick(true); break; }
+    case "dishOpt": dishOpt(+b.dataset.g, b.dataset.t); break;
+    case "dishDone": { const s=st.sheet; if (!s) break; s.dishOpen = null; renderPick(true); break; }
+    case "dishEdit": { const s=st.sheet; if (!s) break; const k = b.dataset.src+":"+b.dataset.key; s.dishOpen = s.dishOpen===k ? null : k; renderPick(true); $("#dishBox")?.scrollIntoView({block:"nearest", behavior:"smooth"}); break; }
     case "perStep": { const d=st.sheet?.draft; if (!d) break; const ix=+b.dataset.i, it=d.attrs.items[ix]; if (!it?.per) break;
       const cur = curG(it)/it.per.g, nxt = Math.max(0.5, Math.round((cur + 0.5*(+b.dataset.d))*2)/2);
       editItems(d, a=>{ const x=a.items[ix]; if (!x) return; x.pg = Math.round(nxt*x.per.g); x.size="M"; return {}; }); st.sheet.customIx=null; afterItems(d); break; }

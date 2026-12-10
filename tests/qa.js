@@ -647,3 +647,32 @@ ok4(sd.q[qKey({name:"Morcilla"})]==="avoid" && sd.q[qKey({name:"Chorizo"})]==="a
 console.log(pass4+" passed, "+fail4+" failed (flour cap, fixed classification)");
 if (fail4) process.exitCode = 1;
 }
+
+// ---- 0.44: dishes to complete (pick the dish, then what it had)
+{
+let pass5=0, fail5=0; const ok5=(c,m)=>{ if(c) pass5++; else { fail5++; console.log("FAIL:", m); } };
+eval(cut('/* ---------- Config','/* ---------- State') + cut('function normItem','const ERR') + cut('/* ---------- Selector','/* ---------- Mis comidas: picker') + cut('/* ---------- Cocina','/* ---------- Whoop') + `
+var FIELDS=[]; var sample=null; var document={querySelector:()=>null}; var st={sheet:null}; var foods=[]; var meals=[]; var storeOk=false;
+const andList = a => a.length<2 ? (a[0]||"") : a.slice(0,-1).join(", ")+" y "+a[a.length-1];
+const cat = ["Lechuga","Tomate","Huevo duro","Milanesa de pollo al horno (rebozada)","Ensalada verde","Fettuccini de trigo"].map((n,i)=>({key:canon(ckey(n)), name:n, n:10-i}));
+const pick = (x, gi, t) => { const d = dishDef(x), g = d.groups[gi], p = x.dish.pick = x.dish.pick||{}, cur = p[gi]||[]; p[gi] = cur.includes(t) ? cur.filter(v=>v!==t) : g.one ? [t] : [...cur, t]; x.name = dishParts(x, cat).name; };
+ok5(dishOf("Ensalada verde")?.id==="ensalada" && dishOf("Milanesa de carne")?.id==="milanesa" && dishOf("Ñoquis de papa")?.id==="pasta" && !dishOf("Lomo"), 'dishes are recognized by name');
+const sal = {src:"hist", key:canon(ckey("Ensalada verde")), name:"Ensalada verde", sec:"entrada", dish:{id:"ensalada", base:{src:"hist", key:canon(ckey("Ensalada verde")), name:"Ensalada verde"}, pick:{}}};
+ok5(expandSel([sal], cat).length===1 && expandSel([sal], cat)[0].name==="Ensalada verde", 'with nothing chosen the dish stays as it was');
+pick(sal,0,"Lechuga"); pick(sal,1,"Tomate"); pick(sal,1,"Huevo duro"); pick(sal,2,"Aceite de oliva");
+const ex = expandSel([sal], cat);
+ok5(sal.name==="Ensalada de lechuga, tomate, huevo duro y aceite de oliva", 'salad name lists what it had: '+sal.name);
+ok5(ex.length===4 && ex.every(x=>x.sec==="entrada") && ex.filter(x=>x.src==="hist").length===3 && ex.find(x=>x.name==="Aceite de oliva").src==="new", 'salad becomes its ingredients; known ones come from the list');
+const mil = {src:"new", key:"milanesa", name:"Milanesa", sec:"principal", dish:{id:"milanesa", base:{src:"new", key:"milanesa", name:"Milanesa"}, pick:{}}};
+pick(mil,0,"pollo"); pick(mil,1,"frita"); pick(mil,1,"al horno"); pick(mil,3,"Ensalada verde");
+const em = expandSel([mil], cat);
+ok5(mil.name==="Milanesa de pollo al horno con ensalada verde", 'one-choice groups replace, name groups go into the name: '+mil.name);
+ok5(em[0].src==="hist" && em[0].key===canon(ckey("Milanesa de pollo al horno")) && em[1].name==="Ensalada verde" && em[1].src==="hist", 'the named variant matches the list entry it already has');
+pick(mil,2,"Napolitana");
+ok5(expandSel([mil], cat).length===5, 'napolitana adds ham, cheese and sauce');
+const plain = {src:"hist", key:"lomo", name:"Lomo", sec:"principal"};
+ok5(expandSel([plain, sal], cat).length===5 && expandSel([plain], cat)[0]===plain, 'other foods pass through unchanged');
+`);
+console.log(pass5+" passed, "+fail5+" failed (dishes to complete)");
+if (fail5) process.exitCode = 1;
+}
