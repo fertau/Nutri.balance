@@ -441,6 +441,8 @@ details.acct[open]{padding-bottom:10px}
 .pp.per{align-items:center}
 .pk-dish{display:flex;flex-direction:column;gap:4px;border:1px solid var(--accent);border-radius:12px;padding:10px 12px 12px;background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .pk-dishsel{display:inline-flex;align-items:center;gap:0}
+.pk-dish .btn{margin-top:6px;align-self:stretch}
+.pk-ok{font-size:13px;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
 .pk-sim{display:flex;flex-direction:column;gap:8px;border:1px solid var(--accent);border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .pk-sim b{font-size:14px}
 .pk-dup{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);border:1px dashed var(--line);border-radius:10px;padding:4px 4px 4px 12px}
@@ -1134,7 +1136,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.44";
+const APP_VERSION = "0.45";
 const CONSENT_V = 3;   // 2: the admin sees how many meals you log per day; 3: and on which days you open the app
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -2596,7 +2598,8 @@ function renderPick(listOnly){
   const box = $("#pickBox"), s = st.sheet; if (!box || !s) return;
   const cat = catalogFor(s), sel = s.sel || [], q = (s.pkq||"").trim(), qn = ckey(q) || normName(q);
   const selKeys = new Set(sel.map(x=>x.src+":"+x.key));
-  const chip = (src, key, name, extra="") => { const on = selKeys.has(src+":"+key); return `<button class="chip pk${src==="lib"?" pk-lib":""}" data-action="pkAdd" data-src="${src}" data-key="${esc(key)}" data-name="${esc(name)}" aria-pressed="${on}">${on?"✓ ":""}${esc(name)}${extra}</button>`; };
+  const building = dishOpenSel(s), inDish = new Set((building?.dish.extra||[]).map(e=>e.src+":"+e.key));
+  const chip = (src, key, name, extra="") => { const on = building ? inDish.has(src+":"+key) : selKeys.has(src+":"+key); return `<button class="chip pk${src==="lib"?" pk-lib":""}" data-action="${building?"dishAdd":"pkAdd"}" data-src="${src}" data-key="${esc(key)}" data-name="${esc(name)}" aria-pressed="${on}">${on?"✓ ":""}${esc(name)}${extra}</button>`; };
   let list;
   if (qn){
     const ws = words(q).length ? words(q) : qn.split(" ").filter(Boolean);
@@ -2605,7 +2608,7 @@ function renderPick(listOnly){
     const hist = cat.filter(e=>hit(e.name)).sort((a,b)=>b.rank-a.rank).slice(0,16);
     const exact = hist.some(e=>e.key===canon(qn)) || libs.some(f=>ckey(f.name)===qn);
     list = libs.map(f=>chip("lib", f.id, f.name, ` <span class="pk-tag">Mis comidas</span>`)).join("") + hist.map(e=>chip("hist", e.key, e.name)).join("")
-      + (!exact ? `<button class="chip pk pk-new" data-action="pkAdd" data-src="new" data-key="${esc(qn)}" data-name="${esc(capFirst(q))}">+ ${esc(capFirst(q))}</button>` : "");
+      + (!exact ? `<button class="chip pk pk-new" data-action="${building?"dishAdd":"pkAdd"}" data-src="new" data-key="${esc(qn)}" data-name="${esc(capFirst(q))}">+ ${esc(capFirst(q))}</button>` : "");
   } else {
     const light = lightMeal(s), sec = light ? "liviana" : (s.sec || "principal");
     const uses = foodUses();
@@ -2621,16 +2624,20 @@ function renderPick(listOnly){
       + (!hist.length && !seed.length ? `<p class="small muted" style="margin:0">Buscá un alimento arriba. Lo que registres va armando tu lista.</p>` : "");
   }
   const trayChip = x => dishDef(x)
-    ? `<span class="pk-dishsel"><button class="chip pk-sel" data-action="dishEdit" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Completar ${esc(x.name)}">${esc(x.name)} <span class="pk-tag">${s.dishOpen===x.src+":"+x.key?"armando":"armar"}</span></button><button class="iconbtn" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${IC.x}</button></span>`
+    ? `<span class="pk-dishsel"><button class="chip pk-sel" data-action="dishEdit" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Completar ${esc(x.name)}">${esc(x.name)} <span class="pk-tag">${s.dishOpen===x.src+":"+x.key?"armando":"editar"}</span></button><button class="iconbtn" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${IC.x}</button></span>`
     : `<button class="chip pk-sel" data-action="pkDel" data-src="${x.src}" data-key="${esc(x.key)}" aria-label="Quitar ${esc(x.name)}">${esc(x.name)}${x.src==="new"?` <span class="pk-tag">nuevo</span>`:""} <span aria-hidden="true">×</span></button>`;
+  const done = s.pkDone && !building ? `<div class="pk-ok" role="status">✓ ${esc(s.pkDone)} quedó en tu comida. ¿Algo más? Buscalo arriba, o tocá Siguiente.</div>` : "";
   const tray = lightMeal(s) ? `<div class="chips">${sel.map(trayChip).join("")}</div>` : SECS.filter(([k])=>sel.some(x=>x.sec===k)).map(([k,l])=>`<div class="pk-row"><span class="pk-sec">${l}</span><div class="chips">${sel.filter(x=>x.sec===k).map(trayChip).join("")}</div></div>`).join("");
   const sim = s.pkSim ? `<div class="pk-sim" role="status"><b>¿Es alguno de estos?</b><span class="small muted">Para no duplicar «${esc(s.pkSim.name)}» en tu lista.</span><div class="chips">${s.pkSim.list.map(e=>e.lib ? chip("lib", e.id, e.name, ` <span class="pk-tag">Mis comidas</span>`) : chip("hist", e.key, e.name)).join("")}</div><div class="row"><button class="btn ghost" data-action="pkAddNew">Agregar «${esc(s.pkSim.name)}» como nuevo</button><button class="linkbtn" data-action="pkSimClose">Cancelar</button></div></div>` : "";
   const dupN = !s.pkSim && !q ? dupBanner(cat) : "";
-  const listHTML = `${sim}${dupN}<div class="pk-list">${list}</div>${sel.length ? `<div class="pk-tray"><div class="pk-h">Tu comida</div>${tray}</div>` : ""}${dishPanel(s, cat)}`;
-  if (listOnly && $("#pkBody")){ $("#pkBody").innerHTML = listHTML; return; }
+  const trayHTML = sel.length ? `<div class="pk-tray"><div class="pk-h">Tu comida</div>${tray}</div>` : "";
+  const listHTML = building ? `${dishPanel(s, cat, qn ? list : "")}${trayHTML}` : `${done}${sim}${dupN}<div class="pk-list">${list}</div>${trayHTML}`;
+  const ev = $("#btnEval"); if (ev) ev.hidden = !!building;
+  const ph = building ? `Sumar a ${dishDef(building).title}: pollo, remolacha…` : `Buscar o agregar: ${lightMeal(s)?"café con leche, tostadas…":(s.sec||"principal")==="bebida"?"vino, agua…":(s.sec==="postre"?"chocolate, fruta…":"pollo, ensalada…")}`;
+  if (listOnly && $("#pkBody")){ $("#pkBody").innerHTML = listHTML; $("#pkSearch")?.setAttribute("placeholder", ph); return; }
   box.innerHTML = `
     ${lightMeal(s) ? "" : `<div class="secbar" role="group" aria-label="Parte de la comida">${SECS.map(([k,l])=>`<button data-action="pkSec" data-v="${k}" aria-pressed="${(s.sec||"principal")===k}">${l}</button>`).join("")}</div>`}
-    <input type="search" id="pkSearch" placeholder="Buscar o agregar: ${lightMeal(s)?"café con leche, tostadas…":(s.sec||"principal")==="bebida"?"vino, agua…":(s.sec==="postre"?"chocolate, fruta…":"pollo, ensalada…")}" value="${esc(q)}" autocomplete="off" enterkeyhint="done" aria-label="Buscar alimento">
+    <input type="search" id="pkSearch" placeholder="${esc(ph)}" value="${esc(q)}" autocomplete="off" enterkeyhint="done" aria-label="Buscar alimento">
     <div id="pkBody">${listHTML}</div>`;
 }
 function pickSave(){ try{ localStorage.setItem("nb.entry", st.sheet?.entry || "pick"); }catch{} }
@@ -2687,27 +2694,44 @@ function dishParts(x, cat){
   const chosen = d.groups.flatMap((g,gi)=>(p[gi]||[]).map(t=>({g, o:g.o.find(o=>optLabel(o)===t)})).filter(c=>c.o));
   const bits = chosen.filter(c=>c.g.name).map(c=>(c.g.pre||"")+optLabel(c.o));
   const adds = chosen.filter(c=>!c.g.name);
-  const items = adds.flatMap(c=>optItems(c.o));
-  const drop = d.drop==="any" ? items.length>0 : adds.some(c=>c.g.base);
+  const items = adds.flatMap(c=>optItems(c.o)), extra = x.dish.extra || [];
+  const drop = d.drop==="any" ? items.length+extra.length>0 : adds.some(c=>c.g.base);
   let base = x.dish.base;
   if (bits.length){ const nm = [d.label, ...bits].join(" "), k = canon(ckey(nm)); base = (cat||[]).some(e=>e.key===k) ? {src:"hist", key:k, name:nm} : {src:"new", key:ckey(nm), name:nm}; }
-  const labels = adds.map(c=>optLabel(c.o).toLowerCase());
+  const labels = adds.map(c=>optLabel(c.o).toLowerCase()).concat(extra.map(e=>e.name.toLowerCase()));
   const name = drop ? `${d.label} de ${andList(labels)}` : labels.length ? `${base.name} con ${andList(labels)}` : base.name;
-  return {base: drop ? null : base, items, name};
+  return {base: drop ? null : base, items, extra, name};
 }
 function itemSel(name, sec, cat){ const k = canon(ckey(name)), e = (cat||[]).find(c=>c.key===k); return e ? {src:"hist", key:k, name:e.name, sec} : {src:"new", key:ckey(name), name, sec}; }
 // the selection as the meal is built from it: each dish becomes its parts
 function expandSel(sel, cat){
-  return (sel||[]).flatMap(x=>{ if (!dishDef(x)) return [x]; const pr = dishParts(x, cat); return [...(pr.base ? [{...pr.base, sec:x.sec}] : []), ...pr.items.map(n=>itemSel(n, x.sec, cat))]; });
+  return (sel||[]).flatMap(x=>{ if (!dishDef(x)) return [x]; const pr = dishParts(x, cat); return [...(pr.base ? [{...pr.base, sec:x.sec}] : []), ...pr.items.map(n=>itemSel(n, x.sec, cat)), ...pr.extra.map(e=>({src:e.src, key:e.key, name:e.name, sec:x.sec}))]; });
 }
-function dishPanel(s, cat){
-  const x = (s.sel||[]).find(y=>y.src+":"+y.key===s.dishOpen), d = dishDef(x); if (!d) return "";
+const dishOpenSel = s => { const x = (s?.sel||[]).find(y=>y.src+":"+y.key===s.dishOpen); return dishDef(x) ? x : null; };
+function dishPanel(s, cat, found){
+  const x = dishOpenSel(s), d = dishDef(x); if (!d) return "";
   const p = x.dish.pick || {}, freq = Object.fromEntries(cat.map(e=>[e.key, e.n]));
   const fq = o => { const its = optItems(o); return its.length ? Math.max(...its.map(n=>freq[canon(ckey(n))]||0)) : 0; };
-  return `<div class="pk-dish" id="dishBox"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Completá ${d.title}</b><button class="linkbtn" data-action="dishDone">Listo</button></div>
-    <span class="small muted">Opcional. Queda: ${esc(x.name)}</span>
+  const extra = x.dish.extra || [];
+  return `<div class="pk-dish" id="dishBox"><b>Armando ${d.title}</b>
+    <span class="small muted">Queda: ${esc(x.name)}</span>
+    ${found ? `<div class="pk-h">Sumar a ${d.title}</div><div class="chips" id="dishFound">${found}</div>` : ""}
     ${d.groups.map((g,gi)=>{ const os = g.name ? g.o : g.o.map((o,i)=>({o,i})).sort((a,b)=>fq(b.o)-fq(a.o) || a.i-b.i).map(z=>z.o);
-      return `<div class="pk-h">${g.l}</div><div class="chips">${os.map(o=>{ const t = optLabel(o), on = (p[gi]||[]).includes(t); return `<button class="chip pk" data-action="dishOpt" data-g="${gi}" data-t="${esc(t)}" aria-pressed="${on}">${on?"✓ ":""}${esc(g.name?capFirst(t):t)}</button>`; }).join("")}</div>`; }).join("")}</div>`;
+      return `<div class="pk-h">${g.l}</div><div class="chips">${os.map(o=>{ const t = optLabel(o), on = (p[gi]||[]).includes(t); return `<button class="chip pk" data-action="dishOpt" data-g="${gi}" data-t="${esc(t)}" aria-pressed="${on}">${on?"✓ ":""}${esc(g.name?capFirst(t):t)}</button>`; }).join("")}</div>`; }).join("")}
+    ${extra.length ? `<div class="pk-h">Agregaste</div><div class="chips">${extra.map(e=>`<button class="chip pk" data-action="dishAdd" data-src="${e.src}" data-key="${esc(e.key)}" data-name="${esc(e.name)}" aria-pressed="true">✓ ${esc(e.name)}</button>`).join("")}</div>` : ""}
+    <span class="small muted">¿Falta algo? Escribilo arriba y se suma a ${d.title}.</span>
+    <button class="btn primary" data-action="dishDone">Listo, seguir con la comida</button></div>`;
+}
+// something searched while building a dish goes into the dish: an option of its groups if it is one, else an extra
+function dishAdd(src, key, name){
+  const s = st.sheet, x = dishOpenSel(s), d = dishDef(x); if (!d) return;
+  const nn = normName(name), gi = d.groups.findIndex(g=>!g.name && g.o.some(o=>normName(optLabel(o))===nn));
+  const typed = !!(s.pkq||"").trim(), refocus = () => { if (typed) $("#pkSearch")?.focus(); };
+  if (gi>=0){ s.pkq = ""; const t = optLabel(d.groups[gi].o.find(o=>normName(optLabel(o))===nn)); if (!(x.dish.pick?.[gi]||[]).includes(t)) dishOpt(gi, t); renderPick(); refocus(); return; }
+  const ex = x.dish.extra = x.dish.extra || [], k = ex.findIndex(e=>e.src===src && e.key===key);
+  if (k>=0) ex.splice(k,1); else ex.push({src, key, name});
+  x.name = dishParts(x, catalogFor(s)).name;
+  s.pkq = ""; renderPick(); refocus();
 }
 function dishOpt(gi, t){
   const s = st.sheet, x = (s?.sel||[]).find(y=>y.src+":"+y.key===s.dishOpen), d = dishDef(x); if (!d) return;
@@ -2725,7 +2749,7 @@ function pkToggle(src, key, name, force){
     const list = similarTo(name, catalogFor(s)).filter(e=>!s.sel.some(x=>x.key===(e.lib?e.id:e.key)));
     if (list.length){ s.pkSim = {name, key, list}; renderPick(true); return; }
   }
-  s.pkSim = null;
+  s.pkSim = null; s.pkDone = null;
   const k = s.sel.findIndex(x=>x.src===src && x.key===key);
   let dish = null;
   if (k>=0){ s.sel.splice(k,1); if (s.dishOpen===src+":"+key) s.dishOpen = null; }
@@ -2738,7 +2762,7 @@ function pkToggle(src, key, name, force){
     s.sel.push(x);
   }
   s.pkq = ""; renderPick();
-  if (dish){ $("#dishBox")?.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
+  if (dish){ $("#pkSearch")?.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
   const inp = $("#pkSearch"); if (inp && src!=="lib") inp.focus();
 }
 function openDups(){
@@ -3695,7 +3719,7 @@ function readCfgInputs(){
 document.addEventListener("keydown", ev => {
   if (ev.target?.id==="iRepl" && ev.key==="Enter" && st.sheet && !st.sheet.itemBusy){ ev.preventDefault(); replaceItem(st.sheet.itemEdit); }
   if (ev.target?.id?.startsWith("pg_") && ev.key==="Enter"){ ev.preventDefault(); ev.target.blur(); }
-  if (ev.target?.id==="pkSearch" && ev.key==="Enter"){ ev.preventDefault(); const first = document.querySelector("#pkBody .pk-list button[data-action=pkAdd]:not([aria-pressed=true])"); if ((st.sheet?.pkq||"").trim() && first) first.click(); }
+  if (ev.target?.id==="pkSearch" && ev.key==="Enter"){ ev.preventDefault(); const first = document.querySelector("#pkBody .pk-list button[data-action=pkAdd]:not([aria-pressed=true]), #dishFound button[data-action=dishAdd]:not([aria-pressed=true])"); if ((st.sheet?.pkq||"").trim() && first) first.click(); }
   if ((ev.target?.id==="pAdd" || ev.target?.id==="sAdd") && ev.key==="Enter"){ ev.preventDefault(); document.querySelector(`[data-action="${ev.target.id}"]`)?.click(); }
 });
 document.addEventListener("input", ev => {
@@ -3705,7 +3729,7 @@ document.addEventListener("input", ev => {
   if (t.id==="sTime"){ if (t.value){ s.time = t.value; s.timeTouched = true; updateMeta(); } return; }
   if (t.id==="cText"){ s.text = t.value; growText(t); return; }
   if (t.id==="iRepl"){ s.itemText = t.value; return; }
-  if (t.id==="pkSearch"){ s.pkq = t.value; s.pkSim = null; renderPick(true); return; }
+  if (t.id==="pkSearch"){ s.pkq = t.value; s.pkSim = null; s.pkDone = null; renderPick(true); return; }
   if (t.id==="impText"){ s.impText = t.value; return; }
   if (s.mode==="lib" && /^l(Name|Yield|Unit|Alias|Text|Instr|Src|Time)$/.test(t.id)){
     const L = s.lib;
@@ -4146,8 +4170,9 @@ document.addEventListener("click", async e=>{
     case "dupSkip": { const s = st.sheet; if (s?.group){ s.skip.push([...s.group].sort().join("|")); s.status = ""; renderDupSheet(); } break; }
     case "pkDel": { const s=st.sheet; if (!s) break; s.sel = (s.sel||[]).filter(x=>!(x.src===b.dataset.src && x.key===b.dataset.key)); if (s.dishOpen===b.dataset.src+":"+b.dataset.key) s.dishOpen = null; renderPick(true); break; }
     case "dishOpt": dishOpt(+b.dataset.g, b.dataset.t); break;
-    case "dishDone": { const s=st.sheet; if (!s) break; s.dishOpen = null; renderPick(true); break; }
-    case "dishEdit": { const s=st.sheet; if (!s) break; const k = b.dataset.src+":"+b.dataset.key; s.dishOpen = s.dishOpen===k ? null : k; renderPick(true); $("#dishBox")?.scrollIntoView({block:"nearest", behavior:"smooth"}); break; }
+    case "dishDone": { const s=st.sheet, x = dishOpenSel(s); if (!s) break; s.dishOpen = null; s.pkDone = x?.name || null; s.pkq = ""; renderPick(); $("#pkSearch")?.focus(); break; }
+    case "dishAdd": dishAdd(b.dataset.src, b.dataset.key, b.dataset.name); break;
+    case "dishEdit": { const s=st.sheet; if (!s) break; const k = b.dataset.src+":"+b.dataset.key; s.dishOpen = s.dishOpen===k ? null : k; s.pkDone = null; s.pkq = ""; renderPick(); $("#pkSearch")?.scrollIntoView({block:"nearest", behavior:"smooth"}); break; }
     case "perStep": { const d=st.sheet?.draft; if (!d) break; const ix=+b.dataset.i, it=d.attrs.items[ix]; if (!it?.per) break;
       const cur = curG(it)/it.per.g, nxt = Math.max(0.5, Math.round((cur + 0.5*(+b.dataset.d))*2)/2);
       editItems(d, a=>{ const x=a.items[ix]; if (!x) return; x.pg = Math.round(nxt*x.per.g); x.size="M"; return {}; }); st.sheet.customIx=null; afterItems(d); break; }

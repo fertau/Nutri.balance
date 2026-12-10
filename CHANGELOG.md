@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.45 — 2026-12-10
+- Armar un plato es más claro: el panel se abre justo debajo del buscador y dice «Armando la ensalada», con el nombre que va quedando.
+- Mientras armás, lo que escribís en el buscador se suma al plato (remolacha, pollo…). Si coincide con una opción, la marca.
+- «Listo, seguir con la comida» cierra el armado, deja el plato en tu comida y vuelve al buscador para agregar otra cosa. Mientras armás no aparece «Siguiente», así no se cierra la comida a medio armar.
+- El plato en la bandeja dice «editar» para volver a abrirlo.
+
 ## 0.44 — 2026-12-10
 
 - Platos para completar en Elegir: al elegir una ensalada, milanesa, hamburguesa, pasta o tostadas aparece debajo "Completá la ensalada" con opciones (base, con qué, aderezo; de qué y cocción para la milanesa). Es opcional: si no elegís nada queda como antes. Cada cosa elegida se suma como un alimento aparte (rúcula, tomate, aceite de oliva), así la lista guarda ingredientes y no cada combinación. En la milanesa, "de pollo" y "al horno" van al nombre y, si ya existe en tu lista, se usa esa. La comida se llama como el plato armado ("Ensalada de rúcula, tomate y aceite de oliva"). Las opciones que más comés aparecen primero.
