@@ -39,6 +39,18 @@
       return JSON.parse(JSON.stringify(est)); },
   });
   const user = { id: async () => USER, isOwner: async () => OWNER, name: async () => USER };
-  window.NB_PLATFORM = { use: async k => ({db, sample, user})[k] || null };
+  // fake dictation: two phrases, then it waits for stop(); ?nodict leaves it out
+  const dl = {p:[], f:[], s:[]}; let dstate = "idle", dtimers = [];
+  const dset = (state, reason) => { dstate = state; dl.s.forEach(h=>h(reason ? {state, reason} : {state})); };
+  const dictation = /nodict/.test(location.search) ? null : {
+    start(){ if (dstate!=="idle") return Promise.resolve(); dset("starting"); return new Promise(res=>setTimeout(()=>{ dset("listening"); res();
+      dtimers = [setTimeout(()=>dl.p.forEach(h=>h({text:"al mediodía comí una milanesa"})), 300),
+        setTimeout(()=>{ dl.p.forEach(h=>h({text:""})); dl.f.forEach(h=>h({text:"Al mediodía comí una milanesa al horno con puré"})); }, 700),
+        setTimeout(()=>dl.f.forEach(h=>h({text:" y de postre una manzana."})), 1100)]; }, 200)); },
+    stop(){ dtimers.forEach(clearTimeout); if (dstate==="idle") return Promise.resolve(); dset("finishing"); return new Promise(res=>setTimeout(()=>{ dset("idle","stopped"); res(); }, 150)); },
+    active(){ return dstate!=="idle"; },
+    onPartial(h){ dl.p.push(h); return ()=>{}; }, onFinal(h){ dl.f.push(h); return ()=>{}; }, onState(h){ dl.s.push(h); return ()=>{}; }
+  };
+  window.NB_PLATFORM = { use: async k => ({db, sample, user, dictation})[k] || null };
   window.__nbReset = () => { localStorage.removeItem('nb_stub'); location.reload(); };
 })();

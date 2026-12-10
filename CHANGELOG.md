@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.46 — 2026-12-10
+- Tres formas de cargar, cada una con su pantalla: Elegir, Hablar y Foto (antes «Escribir o foto» las mezclaba).
+- Hablar: tocás el micrófono, contás qué comiste como se lo contarías a alguien y, al tocar de nuevo, la app lo analiza sola. El texto queda escrito y se puede corregir. Donde el navegador no ofrece el dictado de Claude (Safari, apps de Claude), la pantalla pide usar el micrófono del teclado.
+- Foto: un botón grande para sacar o elegir la foto, con vista previa y un campo opcional para lo que la foto no muestra.
+- Se quitaron las filas de postre y bebida rápidas del modo texto: ahora se dicen o se escriben.
+
 ## 0.45 — 2026-12-10
 - Armar un plato es más claro: el panel se abre justo debajo del buscador y dice «Armando la ensalada», con el nombre que va quedando.
 - Mientras armás, lo que escribís en el buscador se suma al plato (remolacha, pollo…). Si coincide con una opción, la marca.

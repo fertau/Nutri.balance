@@ -422,6 +422,17 @@ details.acct[open]{padding-bottom:10px}
 .pp .pg input{width:72px;padding:4px 6px;font-size:16px;border-radius:7px}
 .pp .pg span{font-family:var(--mono);font-size:12px;color:var(--muted)}
 .seg.two{grid-template-columns:1fr 1fr}
+.seg.three{grid-template-columns:repeat(3,1fr)}
+.entryseg button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.entryseg svg{width:18px;height:18px;flex:none}
+.mic,.capture{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;min-height:132px;padding:18px 16px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font:inherit;font-weight:700;font-size:16px;cursor:pointer;text-align:center}
+.mic svg,.capture svg{width:40px;height:40px;color:var(--accent)}
+.mic.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.mic.on svg{animation:micPulse 1.2s ease-in-out infinite}
+@keyframes micPulse{50%{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.mic.on svg{animation:none}}
+.capture img{max-width:100%;max-height:240px;border-radius:12px;object-fit:cover}
+.vpartial{min-height:1.2em;color:var(--muted);font-style:italic;text-align:center}
 .secbar{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 .secbar button{flex:1;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 10px;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 .secbar button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -1136,7 +1147,7 @@ function slotTime(type, date){
 }
 
 /* ---------- Guía por usuario ---------- */
-const APP_VERSION = "0.45";
+const APP_VERSION = "0.46";
 const CONSENT_V = 3;   // 2: the admin sees how many meals you log per day; 3: and on which days you open the app
 const GENERIC_TX = {
   seedOil: "Para cocinar rinden mejor el aceite de oliva o de palta.",
@@ -1307,6 +1318,7 @@ let whoop = {nights:{}}, whoopRef = null;
 function nightAfter(d){ return whoop.nights?.[d] || null; }
 let meals = [];
 let foods = [], foodsCol = null;
+let dict=null, dictOff=false, dictState="idle";
 let db=null, uid=null, sample=null, canImages=false, mealsCol=null, profileRef=null, storeOk=false;
 const st = {folds:{}, histN:30, tab:"hoy", day:logicalToday(), sheet:null, confirmDel:null, readout:"", openMeals:new Set(), menu:null, habitsOpen:null, closing:null, closeDetail:false, toast:null, reactEdit:null, checkinOpen:null, checkinDraft:{}};
 
@@ -1827,16 +1839,16 @@ function finalizeMeal(m){
 async function quickSave(){
   const s = st.sheet; if (!s) return;
   s.text = ($("#cText")?.value || s.text || "").trim();
-  const pk = resolvePicks(s.picks);
-  if (!s.text && !s.photo && !pk.length){ $("#evalStatus").textContent = "Describí la comida, sacale una foto o elegí de Mis comidas."; return; }
-  if (!s.text && !s.photo){                                         // only saved foods: no estimate needed
+  const pk = resolvePicks(s.picks), ph = entryPhoto(s);
+  if (!s.text && !ph && !pk.length){ $("#evalStatus").textContent = "Contá qué comiste, sacale una foto o elegí de Mis comidas."; return; }
+  if (!s.text && !ph){                                         // only saved foods: no estimate needed
     const lm = finalizeMeal({id:newId(), date:s.date, time:s.time, type:s.type, text:"", attrs:attrsFromPicks(pk), source:"lib", createdAt:Date.now()});
     try{ await persistMeal(lm); }catch{ $("#evalStatus").textContent = "No se pudo guardar. Reintentá."; return; }
     st.day = lm.date; closeSheet(); setTab("hoy"); showToast(`Guardado: ${lm.attrs.title}`, lm.id); return;
   }
   const m = {id:newId(), date:s.date, time:s.time, type:s.type, text:s.text, attrs:{...blankAttrs(s.text), title:(s.text||"Comida con foto").split(/\n|;|,/)[0].slice(0,40), confidence:"media"}, pending:true, status:"pending", score:null, createdAt:Date.now(), updatedAt:Date.now()};
   if (pk.length) m.picks = clone(s.picks);
-  const photo = s.photo;
+  const photo = ph;
   if (photo) photoCache.set(m.id, photo);
   try{ await persistMeal(m); }catch{ $("#evalStatus").textContent = "No se pudo guardar. Reintentá."; return; }
   st.day = m.date; closeSheet(); setTab("hoy");
@@ -2296,7 +2308,22 @@ function blankAttrs(text){
     gluten:false, flour:false, sugar:false, avoid_other:[], sourdough:false, fish:false, starch:false, caffeine:0,
     fried:false, alcohol_units:0, confidence:"manual", assumptions:""};
 }
-function entryDefault(){ let v = null; try{ v = localStorage.getItem("nb.entry"); }catch{} if (v==="pick" || v==="text") return v; return buildCatalog("almuerzo").length >= 8 ? "pick" : "text"; }
+function entryDefault(){ let v = null; try{ v = localStorage.getItem("nb.entry"); }catch{} if (v==="text") v = "voice"; if (v==="photo" && !canImages) v = "voice"; if (v==="pick" || v==="voice" || v==="photo") return v; return buildCatalog("almuerzo").length >= 8 ? "pick" : "voice"; }
+const entryPhoto = s => s?.entry==="photo" ? s.photo : null;
+// one settled piece of dictation joined to what the field already has (the platform adds the leading space)
+const joinDictation = (cur, piece) => { cur = cur || ""; piece = piece || ""; if (!cur.trim()) return piece.trimStart(); return /\s$/.test(cur) || /^\s/.test(piece) ? cur + piece : cur + " " + piece; };
+function micLabel(){ return {starting:"Abriendo el micrófono…", listening:"Escuchando. Tocá para terminar", finishing:"Terminando…"}[dictState] || "Tocá y contá qué comiste"; }
+function voiceTopHTML(){
+  if (!dict || dictOff) return `<p class="small muted" style="margin:0">Tocá el micrófono del teclado y contá qué comiste, o escribilo.</p>`;
+  const on = dictState!=="idle";
+  return `<button class="mic${on?" on":""}" id="micBtn" data-action="mic" aria-pressed="${on}">${ICO.mic}<span>${micLabel()}</span></button>
+    <p class="small muted" style="margin:0;text-align:center">Contalo como se lo contarías a alguien: «una milanesa al horno con puré y de postre una manzana». Al terminar, la analizo.</p>
+    <div class="small vpartial" id="vPartial" aria-live="polite"></div>`;
+}
+function photoLblHTML(s){
+  return (s.photoUrl ? `<img src="${s.photoUrl}" alt="Foto de la comida"><span class="small muted">Tocá para cambiarla</span>` : `${ICO.camera}<b>Sacar o elegir una foto</b><span class="small muted">Sale mejor de arriba, con todo el plato a la vista.</span>`)
+    + `<input type="file" id="cPhoto" accept="image/*" hidden>`;
+}
 const stepFor = d => (d?.attrs?.items||[]).some(i=>!i.removed) ? "portions" : "score";
 function openSheet({type, date, draft, editing}={}){
   date = date || st.day;
@@ -2317,6 +2344,8 @@ function tryCloseSheet(){
 }
 function closeSheet(){
   st.sheet?.ctl?.abort();
+  if (dict?.active()) dict.stop().catch(()=>{});
+  if (st.sheet?.photoUrl){ URL.revokeObjectURL(st.sheet.photoUrl); st.sheet.photoUrl = null; }
   if ((st.sheet?.mode==="lib" || st.sheet?.mode==="dups") && st.libReturn){ st.sheet = st.libReturn; st.libReturn = null; st.sheet._cat = null; renderSheet(); return; }
   st.libReturn = null;
   st.sheet = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = "";
@@ -2346,17 +2375,15 @@ function renderSheet(){
       <label class="f">Hora<input type="time" id="sTime" value="${s.time}"></label>
     </div>
     <div id="composeBox" class="stack" ${s.draft?"hidden":""}>
-      <div class="seg two" role="group" aria-label="Cómo cargar"><button data-action="entryMode" data-v="pick" aria-pressed="${s.entry==="pick"}">Elegir</button><button data-action="entryMode" data-v="text" aria-pressed="${s.entry==="text"}">Escribir o foto</button></div>
+      <div class="seg entryseg${canImages?" three":" two"}" role="group" aria-label="Cómo cargar"><button data-action="entryMode" data-v="pick" aria-pressed="${s.entry==="pick"}">${ICO.list}Elegir</button><button data-action="entryMode" data-v="voice" aria-pressed="${s.entry==="voice"}">${ICO.mic}Hablar</button>${canImages ? `<button data-action="entryMode" data-v="photo" aria-pressed="${s.entry==="photo"}">${ICO.camera}Foto</button>` : ""}</div>
       ${s.entry==="pick" ? `<div id="pickBox" class="stack"></div>
       <div class="row"><button class="btn primary" id="btnEval" data-action="evaluate">Siguiente: porciones${ICO.arrow}</button></div>
       <div class="small muted" id="evalStatus" role="status">${esc(s.status)}</div>` : `
-      <textarea id="cText" placeholder="${esc(SLOT[s.type].hint)}">${esc(s.text)}</textarea>
-      <div id="libPick"></div>
-      <div id="dessert" class="chips"></div>
-      <div id="chips" class="chips"></div>
+      ${s.entry==="photo" ? `<label class="capture" id="photoLbl">${photoLblHTML(s)}</label>` : `<div class="stack" id="voiceTop">${voiceTopHTML()}</div>`}
+      <textarea id="cText" placeholder="${s.entry==="photo" ? "Algo que la foto no muestra (opcional): era al horno, comí la mitad…" : esc(SLOT[s.type].hint)}">${esc(s.text)}</textarea>
+      ${s.entry==="photo" ? "" : `<div id="libPick"></div><div id="chips" class="chips"></div>`}
       <div class="row">
-        ${sample ? `<button class="btn primary" id="btnEval" data-action="evaluate">Siguiente: porciones${ICO.arrow}</button><button class="btn ghost" id="btnQuick" data-action="quickSave">Guardar directo</button>` : `<button class="btn primary" id="btnEval" data-action="evaluate">Cargar</button>`}
-        <label class="btn ghost" id="photoLbl" ${canImages?"":"hidden"}>Foto<input type="file" id="cPhoto" accept="image/*" hidden></label>
+        ${sample ? `<button class="btn primary" id="btnEval" data-action="evaluate">${s.entry==="photo" ? "Analizar la foto" : "Siguiente: porciones"}${ICO.arrow}</button>${s.entry==="photo" ? "" : `<button class="btn ghost" id="btnQuick" data-action="quickSave">Guardar directo</button>`}` : `<button class="btn primary" id="btnEval" data-action="evaluate">Cargar</button>`}
         <button class="btn ghost" data-action="manual">Carga manual</button>
       </div>`}
       <div class="small muted" id="evalStatus" role="status">${esc(s.status)}</div>
@@ -2397,20 +2424,21 @@ async function evaluate(){
     if (!(s.sel||[]).length){ $("#evalStatus").textContent = "Elegí al menos un alimento."; return; }
     s.busy = true; const btn = $("#btnEval"); if (btn){ btn.disabled = true; btn.textContent = expandSel(s.sel, catalogFor(s)).some(x=>x.src==="new") ? "Estimando lo nuevo…" : "Armando…"; }
     try{ s.draft = await buildFromSelection(s); if (st.sheet!==s) return; s.step = "portions"; $("#composeBox").hidden = true; renderReview(); }
-    catch(e){ if (st.sheet!==s) return; $("#evalStatus").textContent = e?.code==="no_sample" ? "Para alimentos nuevos hace falta Claude. Quitalos o usá Escribir." : (ERR[e?.code] || "No se pudo estimar. Reintentá."); }
+    catch(e){ if (st.sheet!==s) return; $("#evalStatus").textContent = e?.code==="no_sample" ? "Para alimentos nuevos hace falta Claude. Quitalos o usá Hablar." : (ERR[e?.code] || "No se pudo estimar. Reintentá."); }
     finally{ s.busy = false; const b2 = $("#btnEval"); if (b2){ b2.disabled = false; b2.innerHTML = "Siguiente: porciones" + ICO.arrow; } }
     return;
   }
   s.text = $("#cText").value.trim();
-  const pk = resolvePicks(s.picks);
-  if (!s.text && !s.photo && !pk.length){ $("#evalStatus").textContent = "Describí la comida, sacale una foto o elegí de Mis comidas."; return; }
-  if (!s.text && !s.photo){ s.draft = {id:newId(), text:"", attrs:attrsFromPicks(pk), source:"lib", createdAt:Date.now()}; s.step = "portions"; $("#composeBox").hidden = true; renderReview(); return; }
+  const pk = resolvePicks(s.picks), ph = entryPhoto(s);
+  if (s.entry==="photo" && !ph){ $("#evalStatus").textContent = "Sacá o elegí una foto de la comida."; return; }
+  if (!s.text && !ph && !pk.length){ $("#evalStatus").textContent = "Contá qué comiste, o elegí de Mis comidas."; return; }
+  if (!s.text && !ph){ s.draft = {id:newId(), text:"", attrs:attrsFromPicks(pk), source:"lib", createdAt:Date.now()}; s.step = "portions"; $("#composeBox").hidden = true; renderReview(); return; }
   if (!sample){ openManual(); return; }
   s.busy = true; $("#btnEval").disabled = true; $("#evalStatus").textContent = "Estimando…";
   s.ctl = new AbortController();
   try{
     const opts = {modelTier:"quick", signal:s.ctl.signal};
-    if (s.photo && canImages) opts.images = s.photo;
+    if (ph && canImages) opts.images = ph;
     const j = await sample.json(buildPrompt(s.text, !!opts.images), opts);
     if (st.sheet !== s) return;
     s.draft = draftFromEstimate(s.text, j, s.picks); s.step = stepFor(s.draft);
@@ -2420,7 +2448,7 @@ async function evaluate(){
     if (e && e.code === "cancelled"){ $("#evalStatus").textContent = ""; }
     else {
       $("#evalStatus").textContent = ERR[e?.code] || "No se pudo estimar. Reintentá o cargá a mano.";
-      if (e?.code==="not_granted" || e?.code==="sampling_disabled"){ sample=null; $("#photoLbl").hidden = true; $("#btnEval").textContent="Cargar"; }
+      if (e?.code==="not_granted" || e?.code==="sampling_disabled"){ sample=null; renderSheet(); }
     }
   }finally{ s.busy=false; const b=$("#btnEval"); if (b) b.disabled=false; }
 }
@@ -3761,7 +3789,7 @@ document.addEventListener("change", ev => {
   if (t.dataset?.shop){ const x = (shop.items||[]).find(y=>y.id===t.dataset.shop); if (x){ x.done = t.checked; saveShop(); renderKitchen(); } }
   if (t.id?.startsWith("pg_") && st.sheet?.draft){ const d=st.sheet.draft, ix=+t.dataset.ix, g=Math.round(Number(t.value)); st.sheet.customIx=null;
     if (g>0) editItems(d, a=>{ const x=a.items[ix]; if (!x) return; x.pg=g; x.size="M"; return {}; }); afterItems(d); }
-  if (t.id==="cPhoto" && st.sheet){ st.sheet.photo = t.files?.[0] || null; $("#evalStatus").textContent = st.sheet.photo ? "Foto lista: "+st.sheet.photo.name : ""; }
+  if (t.id==="cPhoto" && st.sheet){ const s = st.sheet, f = t.files?.[0] || null; if (!f) return; if (s.photoUrl) URL.revokeObjectURL(s.photoUrl); s.photo = f; s.photoUrl = URL.createObjectURL(f); const l = $("#photoLbl"); if (l) l.innerHTML = photoLblHTML(s); $("#evalStatus").textContent = ""; }
 });
 
 /* ---------- Render: day ---------- */
@@ -3849,6 +3877,9 @@ function meter(label, val, target, unit){
   return `<div class="meter"><div class="lbl"><span>${label}</span><span class="num">${r0(val)}${target?` / ${target}`:""} ${unit}</span></div>${target?`<div class="bar"><i style="width:${pct}%"></i></div>`:""}</div>`;
 }
 const ICO = {
+  mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+  camera:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   arrow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>'
@@ -4158,7 +4189,8 @@ document.addEventListener("click", async e=>{
     case "manual": openManual(); break;
     case "saveDraft": await saveDraft(); break;
     case "backToText": { const s=st.sheet; if(!s) break; if (s.editing){ closeSheet(); break; } s.draft=null; s.step="input"; renderReview(); $("#composeBox").hidden=false; renderSteps(); if (s.entry==="pick") renderPick(); break; }
-    case "entryMode": { const s=st.sheet; if (!s) break; const ta=$("#cText"); if (ta) s.text = ta.value; s.entry = b.dataset.v; pickSave(); renderSheet(); break; }
+    case "entryMode": { const s=st.sheet; if (!s) break; const ta=$("#cText"); if (ta) s.text = ta.value; if (dict?.active()) dict.stop().catch(()=>{}); s.entry = b.dataset.v; s.status = ""; pickSave(); renderSheet(); break; }
+    case "mic": micToggle(); break;
     case "pkSec": { const s=st.sheet; if (!s) break; s.sec = b.dataset.v; s.secTouched = true; renderPick(); break; }
     case "pkAdd": pkToggle(b.dataset.src, b.dataset.key, b.dataset.name); break;
     case "pkAddNew": { const p = st.sheet?.pkSim; if (p) pkToggle("new", p.key, p.name, true); break; }
@@ -4578,6 +4610,41 @@ const Platform = {
   }
 };
 
+/* ---------- Dictado ---------- */
+function micToggle(){
+  const s = st.sheet; if (!dict || !s) return;
+  if (dict.active()){ s.micAuto = true; dict.stop().catch(()=>{}); return; }
+  s.micAuto = false;
+  dict.start().catch(e=>{                                         // called straight from the tap: nothing awaited before
+    const c = e?.code, el = $("#evalStatus");
+    if (c==="not_granted" || c==="unavailable"){ dictOff = true; renderVoiceTop(); if (el) el.textContent = c==="not_granted" ? "Sin permiso para el micrófono. Podés usar el del teclado." : ""; }
+    else if (c==="rate_limited"){ if (el) el.textContent = "Hay otro dictado en curso. Probá en un momento."; }
+    else if (c!=="dismissed" && c!=="stopped"){ if (el) el.textContent = "No se pudo usar el micrófono. Probá de nuevo o escribilo."; }
+  });
+}
+function renderVoiceTop(){ const box = $("#voiceTop"); if (box && st.sheet?.entry==="voice") box.innerHTML = voiceTopHTML(); }
+function wireDictation(){
+  dict.onPartial(({text}) => { const p = $("#vPartial"); if (p) p.textContent = text || ""; });
+  dict.onFinal(({text}) => {
+    const s = st.sheet; if (!s || s.mode) return;
+    const ta = $("#cText"), v = joinDictation(ta ? ta.value : s.text, text);
+    s.text = v; if (ta){ ta.value = v; growText(ta); }
+  });
+  dict.onState(({state, reason}) => {
+    dictState = state;
+    if (state==="idle"){
+      const p = $("#vPartial"); if (p) p.textContent = "";
+      if (reason==="not_granted" || reason==="unavailable") dictOff = true;
+      const el = $("#evalStatus");
+      if (el && reason==="upstream_error") el.textContent = "Se cortó el dictado. Lo que llegó quedó escrito.";
+      if (el && reason==="time_limit") el.textContent = "El dictado llegó a su límite.";
+    }
+    renderVoiceTop();
+    const s = st.sheet;
+    if (state==="idle" && s?.micAuto && s.entry==="voice" && !s.draft && !s.busy && ($("#cText")?.value||"").trim()){ s.micAuto = false; evaluate(); }
+  });
+}
+
 /* ---------- Boot ---------- */
 try{ $("#brandIcon").src = document.querySelector('link[rel="apple-touch-icon"]').href; }catch{}
 setTab("hoy");
@@ -4625,5 +4692,9 @@ setTab("hoy");
     if (sample){ const lim = await sample.limits().catch(()=>null); canImages = !!lim?.images; imgMax = Math.max(1, lim?.images?.maxCount || 1); }
     if (st.sheet) renderSheet();
   }catch{ sample = null; }
+  try{
+    dict = await Platform.use("dictation");
+    if (dict){ wireDictation(); if (st.sheet?.entry==="voice" && !st.sheet.draft) renderVoiceTop(); }
+  }catch{ dict = null; }
 })();
 </script>

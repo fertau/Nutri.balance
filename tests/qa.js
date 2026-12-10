@@ -684,3 +684,16 @@ ok5(mil2.name==="Milanesa con tomate" && e3.length===2 && e3[0].name==="Milanesa
 console.log(pass5+" passed, "+fail5+" failed (dishes to complete)");
 if (fail5) process.exitCode = 1;
 }
+// ---- 0.46: dictation joins pieces into the field
+{
+let p6=0, f6=0; const ok6=(c,m)=>{ if(c) p6++; else { f6++; console.log("FAIL:", m); } };
+eval(cut('const entryPhoto', 'function micLabel') + `
+ok6(joinDictation("", " Comí pollo") === "Comí pollo", 'first piece loses its leading space');
+ok6(joinDictation("Comí pollo", " y arroz") === "Comí pollo y arroz", 'pieces join as they come');
+ok6(joinDictation("Comí pollo", "Y arroz") === "Comí pollo Y arroz", 'a space is added when missing');
+ok6(joinDictation("Comí pollo\\n", "y arroz") === "Comí pollo\\ny arroz", 'no double space after a line break');
+ok6(entryPhoto({entry:"photo", photo:1})===1 && entryPhoto({entry:"voice", photo:1})===null, 'the photo counts only in Foto');
+`);
+console.log(p6+" passed, "+f6+" failed (dictation)");
+if (f6) process.exitCode = 1;
+}
